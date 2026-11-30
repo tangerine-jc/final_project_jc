@@ -1,0 +1,34 @@
+---
+title: "Morning flights and arrival punctuality"
+---
+
+```{r setup, include=FALSE}
+source("_setup.R", local = TRUE)
+```
+
+**`r scope_label`**
+
+Junze Cao, Chengshun Zhao, Cecilia Zhao, Cindy Wang and Zhiyue Liu
+
+## Research question
+
+For a traveller choosing between scheduled departure times, how does arrival punctuality vary across the day? We examine the national pattern, comparable routes, airport differences and disrupted trips.
+
+```{r child='_sections/methods.Rmd'}
+```
+
+```{r child='_sections/overall.Rmd'}
+```
+
+```{r child='_sections/routes.Rmd'}
+```
+
+```{r child='_sections/airports.Rmd'}
+```
+
+```{r child='_sections/disruptions.Rmd'}
+```
+
+## Interpretation and remaining work
+
+The observed differences describe scheduled flights within the displayed months. Route matching changes which flights contribute and how they are weighted. Seasonal cells reflect the months actually observed. The team will examine alternative morning cutoffs and assess how coverage changes before writing its final interpretation.

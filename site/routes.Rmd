@@ -1,0 +1,12 @@
+---
+title: "Comparable routes"
+---
+
+```{r setup, include=FALSE}
+source("_setup.R", local = TRUE)
+```
+
+**`r scope_label`**
+
+```{r child='_sections/routes.Rmd'}
+```

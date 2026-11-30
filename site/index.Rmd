@@ -1,0 +1,15 @@
+---
+title: "Are morning flights really more punctual?"
+---
+
+```{r setup, include=FALSE}
+source("_setup.R", local = TRUE)
+```
+
+**`r scope_label`**
+
+When choosing between an early departure and a later one, how often does the flight arrive at least 15 minutes late? Across the months shown, the morning-minus-later difference was **`r sprintf("%.1f",overall_gap)` percentage points** among flights that completed their scheduled trip and had a recorded delay.
+
+[Explore the hourly curve](overall.html) or [compare flights on the same route and carrier](routes.html). The [airport analysis](airports.html) shows geographic variation, and the [disruption analysis](disruptions.html) includes cancelled and diverted trips.
+
+Junze Cao, Chengshun Zhao, Cecilia Zhao, Cindy Wang and Zhiyue Liu. [Project repository](https://github.com/tangerine-jc/final_project_jc)

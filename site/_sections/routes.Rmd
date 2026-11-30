@@ -1,0 +1,30 @@
+## Does the difference persist on comparable routes?
+
+Each stratum is one directional route, reporting carrier and month. Both periods must have at least 30 valid completed flights. The standardized estimate weights each stratum by the combined number of valid flights in its two periods.
+
+```{r route-comparison}
+routes <- counts("route_carrier_month_counts") |> mutate(period = departure_period(hour)) |>
+  filter(!is.na(carrier), period %in% c("morning","later")) |>
+  summarise(late = sum(n_late15), valid = sum(n_arrival_valid),
+            .by = c(origin_id,dest_id,carrier,month,period)) |>
+  pivot_wider(names_from = period, values_from = c(late,valid), values_fill = 0) |>
+  filter(valid_morning >= 30, valid_later >= 30)
+stopifnot(nrow(routes) > 0)
+within <- with(routes,p(late_morning,valid_morning) - p(late_later,valid_later))
+raw_subset <- with(routes,p(sum(late_morning),sum(valid_morning)) - p(sum(late_later),sum(valid_later)))
+gap <- tibble(Sample = c("All eligible completed flights","Comparable sample, pooled","Comparable sample, standardized"),
+              Difference = c(overall_gap,raw_subset,weighted.mean(within,routes$valid_morning+routes$valid_later)))
+knitr::kable(gap, digits = 2, col.names = c("Comparison","Morning minus later (pp)"))
+retained <- c(sum(routes$valid_morning),sum(routes$valid_later))
+base_n <- main$n_arrival_valid[match(c("morning","later"), main$period)]
+knitr::kable(tibble(Period=c("Morning","Later"),Retained=retained,Eligible=base_n,
+                    `Coverage (%)`=round(p(retained,base_n),1)))
+```
+
+**`r format(nrow(routes),big.mark=",")` strata** qualified. Coverage describes which flights contribute to the within-route estimate.
+
+```{r route-gap-plot, fig.height=3, fig.alt="Pooled and standardized morning-minus-later arrival delay gaps in percentage points."}
+ggplot(gap, aes(Difference, reorder(Sample, Difference))) +
+  geom_vline(xintercept=0, colour="grey65") + geom_point(size=3.5, colour="#155e75") +
+  expand_limits(x=0) + labs(x="Morning minus later (percentage points)", y=NULL)
+```

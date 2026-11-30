@@ -1,0 +1,11 @@
+## Sample and definitions
+
+The calendar-year inventory covers 12 BTS monthly files. The analysis below uses **`r format(sum(hourly$n_eligible),big.mark=",")`** flights with valid dates, airports and scheduled departure times in the displayed months. Morning is 06:00–09:59 at the origin, later is 10:00–21:59, and the hourly curve includes overnight schedules. Midnight coded 2400 is assigned to hour 00.
+
+An arrival counts as late at 15 minutes or more. This outcome uses non-cancelled, non-diverted flights with recorded arrival delays. Cancellation and diversion rates use all eligible scheduled flights. A negative morning-minus-later difference means fewer late arrivals per 100 completed flights in the morning. [BTS field definitions](https://www.transtats.bts.gov/Fields.asp?gnoyr_VQ=FGJ)
+
+```{r monthly-audit}
+audit <- counts("monthly_qa")
+knitr::kable(audit |> select(month,raw,basic_excluded,unknown_hour,eligible,duplicate_key_extra),
+ col.names=c("Month","Raw","Invalid date/airport","Unknown hour","Eligible","Extra matching keys"))
+```

@@ -1,0 +1,12 @@
+---
+title: "Trip disruptions"
+---
+
+```{r setup, include=FALSE}
+source("_setup.R", local = TRUE)
+```
+
+**`r scope_label`**
+
+```{r child='_sections/disruptions.Rmd'}
+```

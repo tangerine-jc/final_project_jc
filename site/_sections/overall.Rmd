@@ -1,0 +1,13 @@
+## How does arrival delay vary over the day?
+
+The morning-minus-later difference is **`r sprintf("%.1f",overall_gap)` percentage points** for completed flights with a recorded arrival delay. The curve also includes overnight flights.
+
+```{r hourly-curve, fig.alt="Arrival delay rate by scheduled local departure hour."}
+by_hour <- hourly |> summarise(late = sum(n_late15), valid = sum(n_arrival_valid), .by = hour)
+ggplot(by_hour, aes(hour, p(late, valid))) + geom_line(colour = "#155e75", linewidth = 1) +
+  geom_point(aes(size = valid), colour = "#155e75") +
+  scale_x_continuous(breaks = seq(0, 23, 2)) +
+  labs(x = "Scheduled departure hour (local)", y = "Arrivals delayed ≥15 min (%)", size = "Valid flights")
+knitr::kable(main |> transmute(Period = period, Late = n_late15, Completed = n_arrival_valid,
+                               `Late (%)` = round(p(n_late15, n_arrival_valid),2)))
+```

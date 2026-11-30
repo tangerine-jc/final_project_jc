@@ -1,0 +1,12 @@
+---
+title: "Data and methods"
+---
+
+```{r setup, include=FALSE}
+source("_setup.R", local = TRUE)
+```
+
+**`r scope_label`**
+
+```{r child='_sections/methods.Rmd'}
+```

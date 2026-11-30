@@ -1,0 +1,9 @@
+body { color: #18344a; font: 17px/1.57 "Source Sans 3", "Helvetica Neue", sans-serif; }
+.main-container { max-width: 975px !important; padding-bottom: 3rem; }
+nav { display:flex; flex-wrap:wrap; gap:.35rem 1.4rem; padding:1.2rem 0; border-bottom:2px solid #20667a; margin-bottom:2.6rem; }
+nav a { padding:.35rem 0; font-weight:600; }
+a { color:#115e78; } a:focus-visible { outline:3px solid #d49632; }
+h1,h2 { color:#193f56; font-weight:650; line-height:1.15; } h1.title {font-size:clamp(2.5rem,5vw,4.3rem);}
+h2 { margin-top:2.4rem; font-size:2.5rem; }
+p { max-width:75ch; } table { display:block; overflow-x:auto; font-variant-numeric:tabular-nums; }
+th,td { padding:.45rem .8rem; } img { max-width:100%; height:auto; }

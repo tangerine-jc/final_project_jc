@@ -1,0 +1,22 @@
+## What changes when a trip is cancelled or diverted?
+
+Each denominator includes all eligible scheduled flights in that departure period. A severe disruption counts a flight once if it was cancelled, diverted or completed at least 60 minutes late. Unknown counts are specific to each outcome.
+
+```{r disruption-table}
+disruptions <- main |> select(period,n_eligible,n_cancelled,n_diverted,n_severe,
+                              n_cancel_unknown,n_divert_unknown,n_severe_unknown)
+knitr::kable(disruptions |> transmute(Period=period, Scheduled=n_eligible,
+  `Cancelled (%)`=p(n_cancelled,n_eligible), `Diverted (%)`=p(n_diverted,n_eligible),
+  `Severe (%)`=p(n_severe,n_eligible)),digits=2)
+knitr::kable(disruptions |> select(period,ends_with("_unknown")),
+  col.names=c("Period","Cancellation unknown","Diversion unknown","Severe status unknown"))
+```
+
+```{r disruption-plot, fig.height=3.1, fig.alt="Cancellation, diversion and severe disruption rates for morning and later flights."}
+by_outcome <- main |> transmute(Period=period, Cancelled=p(n_cancelled,n_eligible),
+  Diverted=p(n_diverted,n_eligible), Severe=p(n_severe,n_eligible)) |>
+  pivot_longer(-Period,names_to="Outcome",values_to="Rate")
+ggplot(by_outcome,aes(Outcome,Rate,fill=Period)) + geom_col(position="dodge",width=.65) +
+  scale_fill_manual(values=c(morning="#155e75",later="#a54829")) +
+  labs(x=NULL,y="Share of scheduled flights (%)")
+```

@@ -1,0 +1,19 @@
+## Where does the morning difference vary?
+
+Airports are the 20 busiest origins in calendar 2025 plus JFK, LGA and EWR, with each airport shown once. Seasonal cells use the months available in this build. Grey denotes missing coverage or fewer than 30 valid completed flights in either period.
+
+```{r airport-season, fig.height=6.4, fig.alt="Airport-by-season heatmap of morning minus later arrival delay rates."}
+ranking <- readr::read_csv(file.path(input,"airport_ranking.csv"), show_col_types = FALSE) |> filter(study_airport)
+airports <- counts("airport_month_counts") |> filter(origin %in% ranking$Origin) |>
+  mutate(period = departure_period(hour), m = as.integer(substr(month,6,7)),
+         season = case_when(m %in% c(12,1,2) ~ "Dec–Feb", m <= 5 ~ "Mar–May", m <= 8 ~ "Jun–Aug", TRUE ~ "Sep–Nov")) |>
+  filter(period %in% c("morning","later")) |>
+  summarise(late=sum(n_late15), valid=sum(n_arrival_valid), .by=c(origin,season,period)) |>
+  pivot_wider(names_from=period, values_from=c(late,valid), values_fill=0) |>
+  mutate(diff=if_else(pmin(valid_morning,valid_later)>=30,p(late_morning,valid_morning)-p(late_later,valid_later),NA_real_),
+         origin=factor(origin,levels=rev(ranking$Origin)),season=factor(season,levels=c("Dec–Feb","Mar–May","Jun–Aug","Sep–Nov"))) |>
+  complete(origin,season)
+ggplot(airports,aes(season,origin,fill=diff)) + geom_tile(colour="white") +
+  scale_fill_gradient2(low="#167182",mid="white",high="#a43b32",midpoint=0,na.value="grey88") +
+  labs(x=NULL,y="Origin airport",fill="Gap (pp)")
+```
