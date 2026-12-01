@@ -2,6 +2,18 @@
 
 The working analysis covers February and August 2025, with 1,107,262 BTS domestic flight records. The source inventory and the airport ranking cover all 12 months (7,001,619 records, 352 origins). Both pilot months pass the same cleaning and aggregation code. The published-in-repo pilot tables let teammates edit their sections immediately.
 
+## 图表报告（2026 年 12 月 1 日）
+
+现有试跑成果已整合为一份完整 R Markdown 报告，包含 7 张图、结果表、解释、详细进度和下一步分工。图表覆盖样本分母、24 小时晚到率、月份对比、同航线差值、机场季节、纽约三机场和旅程中断。全部结果使用 2025 年 2 月与 8 月。
+
+[打开可编辑的完整 Rmd](flight_progress_report.Rmd) · [下载已渲染的 HTML 报告](https://github.com/tangerine-jc/final_project_jc/raw/refs/heads/main/reports/flight_progress_report.html)
+
+在仓库根目录用 RStudio 打开 Rmd 并 Knit，即可查看带图的报告。HTML 下载后可直接在浏览器打开，图像均嵌在文件内。也可在已配置 Pandoc 的 R 会话中运行以下命令。
+
+```r
+rmarkdown::render("flight_progress_report.Rmd", output_dir = "reports")
+```
+
 ## 项目进度（2026 年 11 月 30 日）
 
 全年数据清单与机场排名已经完成。四个分析模块目前使用 **2025 年 2 月和 8 月**的数据。下表中所有晚点率、中断率和百分点差均来自这两个月。

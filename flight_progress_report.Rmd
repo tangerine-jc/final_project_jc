@@ -1,0 +1,210 @@
+---
+title: "早班航班准点分析与团队下一步计划"
+author: "Junze Cao · Chengshun Zhao · Cecilia Zhao · Cindy Wang · Zhiyue Liu"
+date: "2026-12-01"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+    self_contained: true
+    code_folding: hide
+    theme: readable
+    fig_caption: true
+---
+
+```{r setup, include=FALSE}
+library(dplyr, warn.conflicts = FALSE)
+library(tidyr)
+library(ggplot2)
+library(readr)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+  fig.width = 9, fig.height = 4.8, dpi = 140, out.width = "100%", fig.align = "center")
+input <- "outputs/pilot"
+read_counts <- function(name) read_csv(file.path(input,paste0(name,".csv.gz")), show_col_types=FALSE)
+period <- function(hour) case_when(between(hour,6,9) ~ "Morning", between(hour,10,21) ~ "Later", TRUE ~ "Overnight")
+pct <- function(n,d) ifelse(d>0,100*n/d,NA_real_)
+fmt <- function(x) format(x,big.mark=",",scientific=FALSE,trim=TRUE)
+colors <- c(Morning="#155e75",Later="#ae542a",Overnight="#707e86")
+theme_set(theme_minimal(base_size=12) + theme(panel.grid.minor=element_blank(),
+  plot.title=element_text(face="bold"), plot.caption=element_text(hjust=0)))
+qa <- read_counts("monthly_qa")
+hourly <- read_counts("hourly_counts") |> mutate(period=period(hour))
+totals <- hourly |> summarise(across(starts_with("n_"),sum),.by=period)
+main <- totals |> filter(period %in% c("Morning","Later")) |>
+  mutate(period=factor(period,levels=c("Morning","Later")),rate=pct(n_late15,n_arrival_valid)) |> arrange(period)
+overall_gap <- main$rate[1]-main$rate[2]
+manifest <- read_csv(file.path(input,"data_manifest.csv"),show_col_types=FALSE)
+ranking <- read_csv(file.path(input,"airport_ranking.csv"),show_col_types=FALSE)
+stopifnot(sum(qa$raw)==1107262, sum(manifest$rows)==7001619)
+```
+
+# 当前成果和研究问题
+
+本报告展示 **2025 年 2 月与 8 月的试跑成果**，共 `r fmt(sum(qa$raw))` 条美国 BTS 国内报告航班记录。全年原始清单包含 `r fmt(sum(manifest$rows))` 条记录，覆盖 352 个出发机场。全年名单用于选定重点机场，以下分析图均使用两个试跑月。
+
+项目围绕三个问题展开。按计划早上出发的航班有多大晚到差异？在同航线、同航司和同月内比较，差异还有多大？机场、月份以及取消和备降是否会改变旅客对早班的判断？
+
+当前早班的晚到率为 **`r sprintf("%.2f%%",main$rate[1])`**，较晚班为 **`r sprintf("%.2f%%",main$rate[2])`**，早班减较晚班为 **`r sprintf("%.2f",overall_gap)` 个百分点**。这些结果描述已观测航班的关联。全年分析、敏感性分析和最终解释是接下来的工作。
+
+# 数据口径和质量
+
+早班定义为始发机场当地计划出发时间 **06:00–09:59**，较晚班为 **10:00–21:59**，夜间为其他有效时段。午夜 `2400` 映射到小时 00。到达晚点定义为 `ArrDelay >= 15`，分母是未取消、未备降且有有效到达延误的完成航班。负延误代表提前。取消率、备降率和严重中断率以所在时段的全部合格计划航班为分母。严重中断取取消、备降或有效完成且到达晚点至少 60 分钟的并集，每条航班最多计一次。全部差值使用“早班减较晚班”，负值表示早班事件发生率较低。 [BTS 字段字典](https://www.transtats.bts.gov/Fields.asp?gnoyr_VQ=FGJ)
+
+两个试跑月均通过基础字段和计划时刻检查。候选重复键和 BTS 晚点标记冲突均为零。复核包含固定边界和状态组合、24 条源记录，以及 JFK 和 AA 执飞 JFK→LAX 的独立计数。
+
+```{r quality-table}
+knitr::kable(qa |> select(month,raw,basic_excluded,unknown_hour,eligible,duplicate_key_extra,late_flag_disagreements),
+  col.names=c("月份","原始记录","基础无效","未知时刻","合格记录","候选重复","晚点标记冲突"),format.args=list(big.mark=","))
+```
+
+```{r sample-coverage, fig.cap="图 1　时段样本覆盖。浅色段表示未进入有效到达延误分母的航班，包含取消、备降及其他到达结局缺失。", fig.alt="Scheduled flight counts by departure period, split by arrival-outcome availability."}
+coverage <- totals |> transmute(period, `Valid arrival outcome`=n_arrival_valid,
+  `Other scheduled records`=n_eligible-n_arrival_valid) |>
+  pivot_longer(-period,names_to="Outcome",values_to="Flights")
+ggplot(coverage,aes(factor(period,levels=c("Morning","Later","Overnight")),Flights,fill=Outcome)) +
+  geom_col(width=.65) + scale_fill_manual(values=c("Valid arrival outcome"="#155e75","Other scheduled records"="#d2dce1")) +
+  scale_y_continuous(labels=function(x)fmt(x)) + labs(x=NULL,y="Scheduled records",fill=NULL)
+knitr::kable(totals |> transmute(时段=period,合格计划航班=n_eligible,有效到达分母=n_arrival_valid,
+  晚到航班=n_late15),format.args=list(big.mark=","))
+```
+
+# 总体和月份结果
+
+```{r hourly-curve, fig.cap="图 2　按当地计划出发小时的到达晚点率。点大小表示有效完成航班量。夜间时段也包含在曲线内。", fig.alt="Arrival delay rate by local scheduled departure hour with point size showing valid flights."}
+by_hour <- hourly |> summarise(late=sum(n_late15),valid=sum(n_arrival_valid),.by=hour)
+ggplot(by_hour,aes(hour,pct(late,valid))) + geom_line(colour="#155e75",linewidth=1) +
+  geom_point(aes(size=valid),colour="#155e75") + scale_x_continuous(breaks=seq(0,23,2)) +
+  scale_size_continuous(labels=function(x)fmt(x)) + labs(x="Scheduled departure hour (local)",y="Arrival delay ≥15 min (%)",size="Valid flights")
+```
+
+小时曲线显示晚到率随时段变化，最低小时与本项目固定的早班窗口各有自己的定义。主比较沿用 06:00–09:59。后续将检查改变截止时刻后的结果和样本量。
+
+```{r monthly-rates, fig.cap="图 3　分别展示 2 月与 8 月的晚到率及早班差值，两个组的分母均为有效完成航班。", fig.alt="Morning and later arrival delay rates in February and August 2025."}
+monthly <- hourly |> filter(period %in% c("Morning","Later")) |>
+  summarise(late=sum(n_late15),valid=sum(n_arrival_valid),.by=c(month,period)) |>
+  mutate(rate=pct(late,valid))
+ggplot(monthly,aes(month,rate,fill=period)) + geom_col(position="dodge",width=.6) +
+  geom_text(aes(label=sprintf("%.1f%%",rate)),position=position_dodge(.6),vjust=-.5,size=4) +
+  scale_fill_manual(values=colors) + scale_y_continuous(expand=expansion(mult=c(0,.15))) +
+  labs(x=NULL,y="Arrival delay ≥15 min (%)",fill="Departure period")
+knitr::kable(monthly |> select(月份=month,时段=period,晚到数=late,分母=valid,晚到率=rate),digits=2)
+```
+
+# 同航线同航司同月比较
+
+比较单元为“有向航线 × 报告航司 × 年月”。同层内两组各至少有 30 条有效完成记录才纳入。先计算层内各组晚到率，再以该层两组的有效完成航班合计数作为共同权重，汇总层内差值。报告同时呈现全国试跑样本粗差、筛选后可比样本粗差和同层加权差。
+
+```{r route-results}
+routes <- read_counts("route_carrier_month_counts") |> mutate(period=period(hour)) |>
+  filter(!is.na(carrier),period %in% c("Morning","Later")) |>
+  summarise(late=sum(n_late15),valid=sum(n_arrival_valid),.by=c(origin_id,dest_id,carrier,month,period)) |>
+  pivot_wider(names_from=period,values_from=c(late,valid),values_fill=0) |>
+  filter(valid_Morning>=30,valid_Later>=30)
+stopifnot(nrow(routes)>0)
+within_gap <- with(routes,pct(late_Morning,valid_Morning)-pct(late_Later,valid_Later))
+raw_subset <- with(routes,pct(sum(late_Morning),sum(valid_Morning))-pct(sum(late_Later),sum(valid_Later)))
+standardized <- weighted.mean(within_gap,routes$valid_Morning+routes$valid_Later)
+gaps <- tibble(Comparison=c("All pilot flights, pooled","Comparable sample, pooled","Comparable sample, standardized"),
+  Difference=c(overall_gap,raw_subset,standardized))
+retained <- c(sum(routes$valid_Morning),sum(routes$valid_Later))
+route_coverage <- tibble(Period=c("Morning","Later"),Retained=retained,Eligible=main$n_arrival_valid,
+  Coverage=pct(retained,main$n_arrival_valid))
+knitr::kable(gaps,digits=2,col.names=c("比较样本与方法","早班减较晚班（百分点）"))
+knitr::kable(route_coverage,digits=2,col.names=c("时段","保留航班","全体有效完成航班","覆盖率（%）"))
+```
+
+```{r route-figure, fig.height=3.7, fig.cap="图 4　同航线比较前后的百分点差。图中点为描述性估计。", fig.alt="Three pooled or standardized arrival-delay differences in percentage points."}
+ggplot(gaps,aes(Difference,factor(Comparison,levels=rev(Comparison)))) +
+  geom_vline(xintercept=0,colour="grey60") + geom_segment(aes(x=0,xend=Difference,yend=factor(Comparison,levels=rev(Comparison))),colour="#b5ccd3",linewidth=1.2) +
+  geom_point(colour="#155e75",size=3.5) + geom_text(aes(label=sprintf("%.2f",Difference)),hjust=1.25,size=4) +
+  scale_x_continuous(limits=c(min(gaps$Difference)-4,1)) + labs(x="Morning minus later (percentage points)",y=NULL)
+```
+
+共有 **`r fmt(nrow(routes))` 个层**满足门槛。早班保留 `r sprintf("%.1f%%",route_coverage$Coverage[1])`，较晚班保留 `r sprintf("%.1f%%",route_coverage$Coverage[2])`。同层加权差为 **`r sprintf("%.2f",standardized)` 个百分点**。筛选后粗差到加权差的变化体现共同层权重的影响，覆盖率限定了这项比较所代表的航班范围。进一步的日内计划差异和运营条件仍可能影响结果。
+
+# 重点机场和纽约三机场
+
+全年业务量前 20 个出发机场与 JFK、LGA、EWR 合并后得到 **`r sum(ranking$study_airport)` 个**重点机场。LGA 和 EWR 已在前 20，JFK 排第 22。当前冬季格只包含 2 月，夏季格只包含 8 月，春季和秋季格等待后续数据。每个单元要求两组各至少 30 条有效完成记录。
+
+```{r airport-heatmap, fig.height=7.4, fig.cap="图 5　21 个预选机场的试跑月份差异。灰色格表示未覆盖或未达到样本门槛。", fig.alt="Airport seasonal heatmap with February and August cells and grey unobserved seasons."}
+airport_counts <- read_counts("airport_month_counts") |> mutate(period=period(hour))
+selected <- ranking |> filter(study_airport)
+airports <- airport_counts |> filter(origin %in% selected$Origin,period %in% c("Morning","Later")) |>
+  mutate(m=as.integer(substr(month,6,7)),season=case_when(m %in% c(12,1,2) ~ "Winter (Feb)",m<=5 ~ "Spring",m<=8 ~ "Summer (Aug)",TRUE ~ "Autumn")) |>
+  summarise(late=sum(n_late15),valid=sum(n_arrival_valid),.by=c(origin,season,period)) |>
+  pivot_wider(names_from=period,values_from=c(late,valid),values_fill=0) |>
+  mutate(diff=if_else(pmin(valid_Morning,valid_Later)>=30,pct(late_Morning,valid_Morning)-pct(late_Later,valid_Later),NA_real_),
+    origin=factor(origin,levels=rev(selected$Origin)),season=factor(season,levels=c("Winter (Feb)","Spring","Summer (Aug)","Autumn"))) |>
+  complete(origin,season)
+ggplot(airports,aes(season,origin,fill=diff)) + geom_tile(colour="white") +
+  geom_text(aes(label=ifelse(is.na(diff),"",sprintf("%.1f",diff))),size=3) +
+  scale_fill_gradient2(low="#167182",mid="white",high="#a43b32",midpoint=0,
+    limits=c(-max(abs(airports$diff),na.rm=TRUE),max(abs(airports$diff),na.rm=TRUE)),na.value="grey90") +
+  labs(x=NULL,y="Origin airport",fill="Gap (pp)")
+```
+
+```{r nyc-case, fig.cap="图 6　纽约三机场在两个试跑月份的早晚班晚到率。表格保留每个比例的分子和分母。", fig.alt="Morning and later delay rates for JFK LGA EWR in February and August."}
+nyc <- airport_counts |> filter(origin %in% c("JFK","LGA","EWR"),period %in% c("Morning","Later")) |>
+  summarise(late=sum(n_late15),valid=sum(n_arrival_valid),.by=c(origin,month,period)) |> mutate(rate=pct(late,valid))
+ggplot(nyc,aes(month,rate,fill=period)) + geom_col(position="dodge",width=.65) + facet_wrap(~origin) +
+  scale_fill_manual(values=colors) + labs(x=NULL,y="Arrival delay ≥15 min (%)",fill="Departure period")
+knitr::kable(nyc |> select(机场=origin,月份=month,时段=period,晚到数=late,分母=valid,晚到率=rate),digits=2)
+```
+
+# 取消备降和严重中断
+
+```{r disruptions, fig.cap="图 7　旅程中断比例。三个结局分别展示，纵轴均为该时段全部合格计划航班中的比例。", fig.alt="Cancellation diversion and severe disruption shares by departure period."}
+disruptions <- main |> transmute(Period=as.character(period),Cancelled=pct(n_cancelled,n_eligible),
+  Diverted=pct(n_diverted,n_eligible),Severe=pct(n_severe,n_eligible)) |>
+  pivot_longer(-Period,names_to="Outcome",values_to="Rate")
+ggplot(disruptions,aes(Period,Rate,fill=Period)) + geom_col(width=.6) + facet_wrap(~Outcome,scales="free_y") +
+  geom_text(aes(label=sprintf("%.2f%%",Rate)),vjust=-.4,size=3.8) +
+  scale_fill_manual(values=colors) + scale_y_continuous(expand=expansion(mult=c(0,.18))) +
+  labs(x=NULL,y="Share of eligible scheduled flights (%)",fill="Departure period")
+knitr::kable(main |> transmute(时段=period,分母=n_eligible,取消=n_cancelled,备降=n_diverted,严重中断=n_severe,
+  取消未知=n_cancel_unknown,备降未知=n_divert_unknown,严重中断未知=n_severe_unknown),format.args=list(big.mark=","))
+```
+
+两个月合并后，早班与较晚班严重中断率分别为 **`r sprintf("%.2f%%",pct(main$n_severe[1],main$n_eligible[1]))`** 和 **`r sprintf("%.2f%%",pct(main$n_severe[2],main$n_eligible[2]))`**。这些比例与完成航班晚到率使用各自的分母。试跑数据中，这三类中断结局的未知数均为零。
+
+# 目前的解释和局限
+
+试跑结果同时支持三个描述性观察。早班组的完成航班晚到率较低，同航线、同航司和同月内的加权比较仍显示负差值，严重中断率也在早班组较低。机场和月份图提供具体场景，最终结论需要基于全年结果及覆盖率复核。
+
+2 月与 8 月不能代表完整年度的运营环境。当前比较属于观察性分析，航线、航司、班表和运营条件会共同影响结果。共同航线筛选保留了部分航班，现有图给出点估计，正式不确定性区间还需按日期或日期区块设计。美国机场的季节图描述两个已覆盖月份，长期气候分类还需要机场坐标和气候图层。
+
+# 当前进度与下一步计划
+
+| 工作项 | 已完成的成果 | 下一步及负责人 | 验收标准 |
+|---|---|---|---|
+| 数据工程 | 全年清单与排名，两个试跑月清洗和五张小表 | Junze 扩展到 12 个月并逐月复核 | 原始记录总数与 7,001,619 对账，12 月齐全，所有分子分母可追溯 |
+| 总体分析 | 小时曲线、两月对比、总体差值 | Chengshun 用全年数据复算，再将早班上限改到 08:59 和 10:59 | 每个时段定义都报告两组分母、晚到率和百分点差 |
+| 同航线分析 | 三种差值、共同层和覆盖率 | Zhiyue 复核全年结果，再将每组门槛改为 20 和 50 | 每项结果带层数与两组覆盖，记录权重和样本变化 |
+| 机场专题 | 21 机场热图、纽约三机场图表 | Cecilia 补齐四季并写纽约案例 | 低样本单元可识别，每格可回查早晚两组分母 |
+| 中断分析 | 取消、备降、严重中断图表 | Cindy 用全年数据重算三项结果和未知状态 | 事件按并集只计一次，未知数与各自分母对应 |
+| 报告与传播 | 本报告含 7 张图、结果表和解释 | Zhiyue 整合文献与讨论，Cindy 更新网站，Cecilia 完成视频 | 报告、网页、视频数字一致，旁白视频不超过 120 秒 |
+
+建议从 **12 月 1 日至 2 日**完成全年数据验收与各模块切换，**12 月 3 日至 4 日**交出全年图表和完整报告初稿，**12 月 5 日至 7 日**完成敏感性分析与交叉复核，**12 月 8 日**完成视频试片，**12 月 9 日至 11 日**修订封版，**12 月 12 日**按课程要求提交。以上为组内建议节点，日期采用纽约时间。
+
+团队接手时，在仓库根目录打开本 Rmd 并 Knit，或使用下方命令。表格和图直接从已提交的试跑汇总表计算。全年分析的生成命令已在 README 中提供，全年汇总通过验收后，再修改报告的数据范围和仅适用于试跑的文字与图注。
+
+```{r render-command, eval=FALSE}
+rmarkdown::render("flight_progress_report.Rmd", output_dir="reports")
+```
+
+# 进度勾选总结
+
+- [x] 全年 12 份源文件、352 个机场及 21 个重点机场已核对。
+- [x] 2 月与 8 月共 1,107,262 条记录已清洗、汇总和复核。
+- [x] 现有总体、航线、机场和中断成果已用 7 张图及结果表呈现。
+- [x] 已给出每个模块的负责人、下一步操作和验收标准。
+- [ ] 完成全年清洗对账、四季分析和图表更新。
+- [ ] 完成敏感性分析，核查样本覆盖和不确定性表达。
+- [ ] 定稿报告、网站和视频，验证公开链接并完成课程提交。
+
+# 复现环境
+
+```{r session-info, comment=NA}
+cat(paste(trimws(capture.output(sessionInfo()), which="right"), collapse="\n"))
+```
