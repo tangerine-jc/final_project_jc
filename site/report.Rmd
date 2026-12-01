@@ -31,4 +31,4 @@ For a traveller choosing between scheduled departure times, how does arrival pun
 
 ## Interpretation and remaining work
 
-The observed differences describe scheduled flights within the displayed months. Route matching changes which flights contribute and how they are weighted. Seasonal cells reflect the months actually observed. The team will examine alternative morning cutoffs and assess how coverage changes before writing its final interpretation.
+The observed differences describe scheduled flights within the displayed months. Route matching changes which flights contribute and how they are weighted. Seasonal cells reflect the months actually observed. The [full-year analysis](https://github.com/tangerine-jc/final_project_jc/blob/main/flight_progress_report.Rmd) compares three morning cutoffs and three minimum stratum sizes, and reports how coverage changes.
