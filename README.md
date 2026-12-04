@@ -51,3 +51,38 @@ Rscript --vanilla -e 'rmarkdown::render("flight_progress_report.Rmd", output_dir
 - [x] 机场四季、纽约案例和中断事件分析完成。
 - [x] 中文全年 Rmd 与带图 HTML 已生成。
 - [ ] 进一步量化不确定性，完成网站、视频与课程提交。
+
+## Weather and flight punctuality
+
+The [weather page](site/weather.Rmd) extends the 2025 flight analysis to the same 21 airports as the seasonal study. It joins the original BTS flight records to the Iowa Environmental Mesonet ASOS archive by origin and scheduled departure time. The page documents the weather categories, time-zone and matching rules, denominators, date bootstrap and adjusted interaction model.
+
+From the repository root, use R 4.2 or later, Pandoc, and the packages below.
+
+```r
+install.packages(c("clock", "curl", "data.table", "digest", "dplyr", "fixest",
+                   "ggplot2", "jsonlite", "knitr", "plotly", "readr",
+                   "rmarkdown", "scales", "tidyr"))
+```
+
+```sh
+Rscript --vanilla scripts/build_weather.R
+Rscript --vanilla scripts/analyze_weather.R
+Rscript --vanilla scripts/check_weather.R
+WEATHER_FIGURE_DIR="$PWD/preview/annual/weather-figures" Rscript --vanilla scripts/render.R annual
+```
+
+Open `preview/annual/weather.html` for the rendered page and `preview/annual/weather-figures/` for the four 300 dpi PNGs. For a JFK-only build of the pipeline, run `Rscript --vanilla scripts/build_weather.R jfk`. It writes to `outputs/weather_jfk/`.
+
+The full build validates JFK before processing the other airports. It uses the BTS archive checksums and, if an archive is absent, downloads it from the source URL in `outputs/annual/data_manifest.csv`. IEM downloads are cached under `data/weather_cache/`. To refresh them, move that cache aside before rebuilding. The downloaded observations may change if IEM revises its historical archive. The coverage table records the request URLs and response checksums.
+
+| File in `outputs/weather/` | Contents |
+|---|---|
+| `weather_period_counts.csv.gz` | Matched counts by date, airport, period, weather category and potential de-icing status |
+| `linked_flights/2025-MM.csv.gz` | Eligible flight rows with outcome flags, scheduled and matched UTC times, weather classification and match status. Month and `bts_row` identify a row in the original BTS CSV. Origin and matched UTC time link to the cleaned observations flagged `selected_for_matching`. |
+| `observations.csv.gz` | Cleaned ASOS reports, including original codes and METAR, trace flags, UTC timestamps and classifications |
+| `model_counts.csv.gz` | Valid-arrival and late-arrival counts grouped for the adjusted model |
+| `station_coverage.csv`, `jfk_validation.csv` | Station mapping, archive coverage, field-level missingness, source hashes and JFK validation counts |
+| `match_counts.csv.gz`, `match_age.csv.gz`, `flight_exclusions.csv.gz` | Matching, observation age and eligibility audits |
+| `period_rates.csv`, `risk_differences.csv`, `adjusted.csv`, `model_summary.csv`, `airport_rates.csv`, `winter_rates.csv` | Results displayed on the page |
+
+The raw IEM cache, cleaned observation archive, linked flight files and model input are generated locally and ignored by Git. The summary tables used to render the page are included on the branch.

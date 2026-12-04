@@ -1,0 +1,19 @@
+month,origin,period,match_status,n_eligible,n_arrival_valid,n_late15,n_cancelled,n_diverted,n_severe,n_cancel_unknown,n_divert_unknown,n_severe_unknown
+1,JFK,morning,Matched,2576,2537,382,27,12,162,0,0,0
+1,JFK,later,Matched,5576,5456,1242,115,5,581,0,0,0
+1,JFK,overnight,Matched,175,171,37,4,0,11,0,0,0
+3,JFK,morning,Matched,2627,2613,316,6,8,88,0,0,0
+3,JFK,later,Matched,5808,5729,1329,61,18,647,0,0,0
+3,JFK,overnight,Matched,284,281,46,3,0,20,0,0,0
+3,JFK,later,No valid report within 60 min,18,17,7,1,0,7,0,0,0
+7,JFK,morning,Matched,2737,2665,421,67,5,215,0,0,0
+7,JFK,later,Matched,5980,5490,2168,457,33,1659,0,0,0
+7,JFK,later,No valid report within 60 min,130,123,35,6,1,13,0,0,0
+7,JFK,morning,No valid report within 60 min,50,49,21,1,0,8,0,0,0
+7,JFK,overnight,Matched,365,319,135,46,0,114,0,0,0
+11,JFK,later,Matched,5786,5608,1617,172,6,839,0,0,0
+11,JFK,morning,Matched,2601,2532,355,65,4,178,0,0,0
+11,JFK,overnight,Matched,239,232,51,7,0,23,0,0,0
+12,JFK,later,Matched,5834,5593,2031,226,15,1081,0,0,0
+12,JFK,morning,Matched,2763,2642,789,115,6,413,0,0,0
+12,JFK,overnight,Matched,259,244,94,15,0,68,0,0,0

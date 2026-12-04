@@ -1,0 +1,161 @@
+---
+title: "Weather and flight punctuality"
+---
+
+```{r weather-setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.width = 9, fig.height = 4.8, dpi = 150, out.width = "100%")
+source("../R/weather_report.R", local = TRUE)
+figure_dir <- Sys.getenv("WEATHER_FIGURE_DIR")
+if (nzchar(figure_dir)) save_weather_plots(figure_dir)
+```
+
+**January–December 2025 · 21 U.S. origin airports**
+
+## Does the morning advantage vary with departure weather?
+
+The unadjusted morning-minus-later arrival delay gap was **`r points(normal$risk_difference)` percentage points in normal weather**. Across weather categories it ranged from **`r points(largest$risk_difference)` points in `r tolower(largest$weather_category)`** to **`r points(smallest$risk_difference)` points in `r tolower(smallest$weather_category)`**. The adjusted model evaluated whether that gap differed by weather among flights with the same measured scheduling characteristics.
+
+## Data and matching
+
+We used the Bureau of Transportation Statistics' monthly [Reporting Carrier On-Time Performance archives](https://www.transtats.bts.gov/Fields.asp?gnoyr_VQ=FGJ) for all 12 months, reading the original flight records. The airport set is the project's 20 busiest origins plus JFK, LGA and EWR, with duplicates removed. `r paste(sort(coverage$airport), collapse = ", ")`.
+
+Departure weather came from the [Iowa Environmental Mesonet ASOS archive](https://mesonet.agron.iastate.edu/request/download.phtml). The automated request included routine and special reports from December 31, 2024 through January 2, 2026 UTC. The extra dates cover the lookback window and UTC rollover. We verified the station against IEM's airport identifier, station name, coordinates, archive dates, time zone and the station identifier in the METAR. We kept temperature and dew point in °F, visibility in statute miles, wind speed in knots, hourly precipitation in inches, the present-weather codes and the original METAR. Trace precipitation is flagged separately. When the structured weather-code field was blank, we checked the body of the original METAR for present-weather codes. A blank field can occur on a valid report with no present weather. Missing precipitation and missing wind values remain missing.
+
+We converted each eligible flight's scheduled local date and time using its origin's IANA time zone. We treated 2400 as midnight at the start of the following day for the weather join and retained the BTS date for analysis blocks. At the daylight-saving transitions, schedules with an ambiguous or nonexistent time were left unmatched. For each flight we chose the latest classifiable observation at or before scheduled departure, up to 60 minutes old, including exact matches and the 60-minute boundary. When several classifiable reports shared a station and timestamp, corrected reports took precedence, then the report with the most populated fields, then source order. The JFK validation compared the rolling join with a separate lookup in January, March, July, November and December before the other airports were processed. We reconciled all airport-month-hour flight and outcome counts against the existing annual tables.
+
+## Weather classification
+
+The first applicable rule wins.
+
+1. **Thunderstorm** includes reported thunderstorm codes such as TSRA and VCTS.
+2. **Freezing** includes freezing rain or drizzle, unknown freezing precipitation, snow, snow grains, ice crystals, ice pellets, hail and small hail or snow pellets.
+3. **Low Visibility** includes fog or mist codes or visibility below one statute mile.
+4. **Rain** includes rain or drizzle codes.
+5. **Normal** requires a valid METAR, visibility of at least one mile, and no present-weather code or an explicit NSW code. Cloud cover can vary.
+
+Reports with incomplete evidence for classification or only weather outside these five definitions, such as haze at one mile or more, were left unclassified. A flight with no recent classifiable report remained unmatched. A report could still qualify with missing temperature, dew point, wind or precipitation when its visibility or weather codes established the category.
+
+The winter **potential de-icing** proxy flags any report of frozen or freezing precipitation, or air temperature at or below 37.4 °F (3 °C) with a dew point within 5.4 °F (3 °C) of the air temperature. A warm report without frozen precipitation is proxy negative. Cold reports lacking a dew point and reports lacking temperature without observed frozen precipitation are unknown. This proxy describes weather conducive to icing or frost. The dataset contains no observations of actual aircraft de-icing.
+
+## Coverage and selection
+
+Across all scheduled periods, **`r number(n_matched)` of `r number(sum(matches$n_eligible))`** eligible flights matched (`r percent(n_matched / sum(matches$n_eligible))`). The median report age was `r lag_quantile(.5)` minutes and the 95th percentile was `r lag_quantile(.95)` minutes. Airport match rates ranged from `r percent(min(airport_audit$rate))` at `r airport_audit$origin[1]` to `r percent(max(airport_audit$rate))`. The unmatched flights can differ in schedule, airport, weather and outcomes. Matching rates and the outcome rates of unmatched flights are shown below.
+
+```{r match-table}
+audit |> group_by(period) |> mutate(share = n_eligible / sum(n_eligible)) |> ungroup() |>
+  transmute(Period = period, Status = status, Flights = number(n_eligible),
+    Share = percent(share), `Valid arrivals` = number(n_arrival_valid),
+    `Arrival delay` = percent(n_late15 / n_arrival_valid),
+    Cancellation = percent(n_cancelled / n_eligible), Severe = percent(n_severe / n_eligible)) |>
+  table_html("Matching and outcomes among morning and later flights.")
+```
+
+<details>
+<summary>Station coverage and missing fields</summary>
+
+```{r station-tables}
+coverage |> arrange(airport) |>
+  transmute(Airport = airport, Station = station, ICAO = icao, Timezone = timezone,
+    `Local dates` = dates, Reports = number(reports), `Same-minute extras` = duplicate_minutes,
+    `Longest valid gap (min)` = longest_valid_gap_minutes) |>
+  table_html("Weather archive coverage during each airport's local 2025.")
+coverage |> arrange(airport) |>
+  transmute(Airport = airport, Temperature = missing_temperature, `Dew point` = missing_dew_point,
+    Visibility = missing_visibility, Wind = missing_wind, Precipitation = missing_precipitation,
+    `Blank codes` = blank_weather_codes, `Codes recovered` = codes_recovered_from_metar, METAR = missing_metar, Unclassified = unclassified,
+    `Unknown proxy` = deicing_unknown) |> table_html("Report-level missing values and unclassified observations.")
+airport_audit |> transmute(Airport = origin, Scheduled = number(scheduled), Matched = number(matched),
+  Unmatched = number(scheduled - matched), `Match rate` = percent(rate)) |>
+  table_html("Flight matching by airport across all periods.")
+matches |> filter(match_status != "Matched") |> summarise(Flights = number(sum(n_eligible)),
+  .by = match_status) |> rename(Reason = match_status) |> table_html("Reasons for unmatched flights.")
+exclusions |> summarise(`Raw flight rows` = number(sum(raw)),
+  `Invalid date or airport fields` = number(sum(invalid_basic)), `Invalid schedule time` = number(sum(invalid_time))) |>
+  table_html("Flight eligibility before the weather join.")
+```
+
+</details>
+
+## Arrival delays and disruptions
+
+Morning flights are local scheduled departures from 06:00 to 09:59. Later flights depart from 10:00 to 21:59. Overnight flights are included in matching coverage and excluded from this comparison. An arrival delay is at least 15 minutes among completed flights with a reported arrival delay, excluding cancellations and diversions. Cancellation, diversion and severe disruption use all eligible scheduled flights in each cell as the denominator. Severe disruption counts cancellations, diversions or completed arrivals at least 60 minutes late once per flight. Unknown outcome status is retained in the exported counts.
+
+```{r delay-plot, fig.alt="Grouped bars comparing morning and later arrival delay rates for five weather categories."}
+delay_plot
+```
+
+```{r rates-table}
+rates |> transmute(Weather = weather_category, Period = period, Flights = number(n_eligible),
+  `Valid arrivals` = number(n_arrival_valid), `Late arrivals` = number(n_late15),
+  `Delay rate` = percent(delay_rate), `Cancellation rate` = percent(cancellation_rate),
+  `Diversion rate` = percent(n_diverted / n_eligible), `Severe rate` = percent(severe_rate)) |>
+  table_html("Scheduled counts and outcome denominators by weather and departure period.")
+```
+
+The risk difference subtracts the later delay rate from the morning rate. Relative risk divides the morning rate by the later rate. We resampled the 365 BTS flight dates 2,000 times, drawing all airports and both periods together for each date. The percentile intervals capture within-date dependence. The intervals for the difference versus Normal use the same date draws and are pointwise.
+
+```{r gap-plot, fig.alt="Morning minus later arrival delay rates with date-bootstrap intervals."}
+gap_plot
+```
+
+```{r gap-table}
+gaps |> transmute(Weather = weather_category, `Risk difference (pp)` = points(risk_difference),
+  `95% CI` = interval_text(ci_low, ci_high), `Relative risk` = sprintf("%.3f", relative_risk),
+  `Difference vs. Normal (pp)` = points(difference_vs_normal),
+  `95% CI vs. Normal` = interval_text(contrast_low, contrast_high)) |>
+  table_html("Unadjusted morning–later contrasts.")
+```
+
+## Adjusted weather interaction
+
+A fixed-effects linear probability model used `r number(model_summary$flights)` matched flights with a valid arrival outcome and carrier. The model includes departure period, weather category, their interaction, and fixed effects for directed route, reporting airline and month. Directed route fixed effects absorb the departure airport effect. We fitted weighted cell means with the valid-arrival counts as weights and clustered standard errors by BTS flight date. The joint test of all four weather interactions gave **F(`r model_summary$df1`, `r model_summary$df2`) = `r sprintf("%.2f", model_summary$statistic)`, p `r if (model_summary$p_value < .001) "< 0.001" else paste0("= ", sprintf("%.3f", model_summary$p_value))`**. `r if (nrow(adjusted_non_normal)) paste0("The pointwise adjusted contrasts versus Normal excluded zero for ", paste(adjusted_non_normal$weather_category, collapse = ", "), ".") else "Every pointwise adjusted contrast versus Normal included zero."`
+
+```{r adjusted-table}
+adjusted |> transmute(Weather = weather_category, `Adjusted difference (pp)` = points(risk_difference),
+  `95% CI` = interval_text(ci_low, ci_high),
+  `Interaction vs. Normal (pp)` = points(difference_vs_normal),
+  `95% CI vs. Normal` = interval_text(contrast_low, contrast_high)) |>
+  table_html("Adjusted morning–later contrasts with date-clustered intervals.")
+```
+
+## Airports and winter weather
+
+```{r airport-heatmap, fig.height=8, fig.alt="Weather-specific delay rates for each airport and period, with grey marking sparse cells."}
+heat_plot
+```
+
+<details>
+<summary>Explore the airport rates interactively</summary>
+
+```{r heat-interactive}
+heat_widget <- heat_plot + aes(text = hover)
+plotly::ggplotly(heat_widget, tooltip = "text", height = 650) |>
+  plotly::config(displaylogo = FALSE)
+```
+
+</details>
+
+Winter uses January, February and December, as in the airport and seasons analysis. The morning delay rate was **`r percent(proxy_positive$delay_rate)` for proxy-positive conditions** (`r number(proxy_positive$n_arrival_valid)` valid arrivals) and **`r percent(proxy_negative$delay_rate)` for proxy-negative conditions** (`r number(proxy_negative$n_arrival_valid)` valid arrivals). These are pooled descriptive rates across airports. The table retains unknown proxy status.
+
+```{r winter-plot, fig.alt="Winter arrival delay rates by potential de-icing status, split by departure period."}
+winter_plot
+```
+
+```{r winter-table}
+winter_rates |> arrange(deicing, period) |>
+  transmute(Proxy = deicing, Period = period, Flights = number(n_eligible),
+    `Valid arrivals` = number(n_arrival_valid), `Delay rate` = percent(delay_rate),
+    `Cancellation rate` = percent(cancellation_rate), `Severe rate` = percent(severe_rate)) |>
+  table_html("Winter outcomes by potential de-icing conditions.")
+```
+
+## Limitations and conclusion
+
+The study covers busy origins in one calendar year. Weather near scheduled departure can differ from conditions on the runway at actual departure, at the destination, or earlier in the aircraft's rotation. Special reports are issued in response to changing weather, which can change the age of matched reports by category. Brief storms and rare weather-by-airport cells can yield imprecise estimates. The date bootstrap and clustered intervals allow dependence within a date. Multi-day weather or operational effects can also correlate outcomes across dates.
+
+In freezing weather, **`r percent(freezing_rates$delay_rate[freezing_rates$period == "Morning"])`** of valid morning arrivals were delayed and **`r percent(freezing_rates$delay_rate[freezing_rates$period == "Later"])`** of valid later arrivals were delayed. A morning advantage can therefore coexist with high absolute delay risk. The adjusted gap was `r points(adjusted_normal$risk_difference)` percentage points in normal weather, `r points(adjusted_rain$risk_difference)` in rain and `r points(adjusted_low_visibility$risk_difference)` in low visibility.
+
+The arrival analysis conditions on a flight completing with a reported arrival delay. The cancellation and severe-disruption columns show outcomes for the full matched scheduled population. Airport and scheduling controls account for some differences in flight mix. The estimated gaps remain associations and can reflect unmeasured traffic, crew, aircraft rotation and disruption recovery.
+
+`r if (all(gaps$risk_difference < 0)) "Morning flights had a lower pooled arrival delay rate in every weather category." else "The pooled morning arrival delay advantage was not present in every weather category."` `r if (model_summary$p_value < .05) "The adjusted interaction supports variation in the size of the morning–later gap across departure weather categories." else "The adjusted interaction does not provide clear evidence that the morning–later gap varies by departure weather category."`

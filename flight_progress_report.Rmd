@@ -52,7 +52,7 @@ summary { cursor:pointer; font-weight:600; }
 
 项目围绕三个问题展开。按计划早上出发的航班有多大晚到差异？在同航线、同航司和同月内比较，差异还有多大？机场、月份以及取消和备降是否会改变旅客对早班的判断？
 
-全年早班的晚到率为 **`r sprintf("%.2f%%",main$rate[1])`**，较晚班为 **`r sprintf("%.2f%%",main$rate[2])`**，早班减较晚班为 **`r sprintf("%.2f",overall_gap)` 个百分点**。这些结果描述已观测航班的关联。下文给出 12 个月的分母、两项敏感性分析、84 个机场季节单元和中断事件的核查结果。
+全年早班的晚到率为 **`r sprintf("%.2f%%",main$rate[1])`**，较晚班为 **`r sprintf("%.2f%%",main$rate[2])`**，早班减较晚班为 **`r sprintf("%.2f",overall_gap)` 个百分点**。这些结果描述已观测航班的关联。下文给出 12 个月的分母、两项敏感性分析、84 个机场季节单元、中断事件核查及 21 个机场的出发天气分析。
 
 ## 第一次接手，从一张机票开始
 
@@ -397,6 +397,63 @@ knitr::kable(month_events |> transmute(月份=month,时段=period,分母=n_eligi
 
 进一步发现：早班的取消率、备降率和严重中断率均低于较晚班，其中严重中断率的差异最为明显。较晚班的严重中断率为 11.64%，超过早班 5.43% 的两倍。这说明即使将取消和备降等未正常完成的航班纳入考虑，早班仍然表现出更高的整体行程可靠性。
 
+# 出发天气与早班优势
+
+## 天气数据与匹配
+
+本节沿用机场专题的 21 个始发机场。将 BTS 原始航班记录与爱荷华环境观测网（IEM）的 ASOS 常规和特别观测匹配。把始发地计划出发时刻转换为 UTC 后，使用出发前 60 分钟内最近的一条可分类观测。天气同时满足多个条件时，依次判为雷暴、冰冻降水、低能见度、雨或毛毛雨、正常。无法分类的观测不计为正常。
+
+```{r weather-main-setup, include=FALSE}
+weather_input <- "outputs/weather"
+weather_read <- function(name) {
+  read_csv(file.path(weather_input, name), show_col_types = FALSE)
+}
+weather_labels <- c(Normal = "正常", Rain = "雨或毛毛雨", Freezing = "冰冻降水",
+                    Thunderstorm = "雷暴", `Low Visibility` = "低能见度")
+weather_match <- weather_read("match_counts.csv.gz")
+weather_eligible <- sum(weather_match$n_eligible)
+weather_matched <- sum(weather_match$n_eligible[weather_match$match_status == "Matched"])
+weather_gaps <- weather_read("risk_differences.csv") |>
+  mutate(天气 = factor(weather_labels[weather_category], levels = unname(weather_labels))) |>
+  arrange(天气)
+weather_adjusted <- weather_read("adjusted.csv")
+weather_model <- weather_read("model_summary.csv")
+weather_winter <- weather_read("winter_rates.csv") |> filter(period == "morning")
+weather_numbers <- function(x) sprintf("%.2f%%", 100 * x)
+weather_normal <- weather_adjusted$risk_difference[weather_adjusted$weather_category == "Normal"]
+weather_rain <- weather_adjusted$risk_difference[weather_adjusted$weather_category == "Rain"]
+weather_low <- weather_adjusted$risk_difference[weather_adjusted$weather_category == "Low Visibility"]
+```
+
+共匹配 **`r fmt(weather_matched)` / `r fmt(weather_eligible)` 班（`r weather_numbers(weather_matched / weather_eligible)`）**，未匹配航班不进入分天气比较。机场覆盖率和匹配失败原因见[天气专题源码](../site/weather.Rmd)及对应核查表。
+
+## 五类天气下的到达晚点率
+
+早班和较晚班沿用全文口径。以有效完成航班为分母，统计到达晚点至少 15 分钟的比例。百分点差为早班减较晚班。95% 置信区间按 BTS 航班日期分块重抽样 2,000 次。
+
+```{r weather-main-table, echo=FALSE}
+weather_gaps |>
+  transmute(天气, 早班晚点率 = weather_numbers(morning), 较晚班晚点率 = weather_numbers(later),
+            `差值（百分点）` = sprintf("%.2f", 100 * risk_difference),
+            `95% 置信区间` = sprintf("[%.2f, %.2f]", 100 * ci_low, 100 * ci_high),
+            相对风险 = sprintf("%.3f", relative_risk)) |>
+  knitr::kable()
+```
+
+```{r weather-main-figure, echo=FALSE, fig.alt="五类天气下早班减较晚班的到达晚点率差值及置信区间"}
+ggplot(weather_gaps, aes(x = 100 * risk_difference, y = 天气)) +
+  geom_vline(xintercept = 0, linetype = "dashed", colour = "grey65") +
+  geom_errorbar(aes(xmin = 100 * ci_low, xmax = 100 * ci_high),
+                width = .18, orientation = "y", colour = "#155e75") +
+  geom_point(size = 3, colour = "#155e75") +
+  labs(x = "早班减较晚班（百分点）", y = NULL,
+       title = "不同出发天气下的早班晚点率差值")
+```
+
+五类天气下早班晚点率都较低。控制有向航线、报告航司和月份后，早班优势在雨天比正常天气大 **`r sprintf("%.1f", 100 * (weather_normal - weather_rain))` 个百分点**，在低能见度条件下大 **`r sprintf("%.1f", 100 * (weather_normal - weather_low))` 个百分点**。冰冻降水和雷暴相对正常天气的差异仍有较大不确定性。按日期聚类的交互项联合检验结果为 F(`r weather_model$df1`, `r weather_model$df2`) = `r sprintf("%.2f", weather_model$statistic)`，p = `r formatC(weather_model$p_value, format = "e", digits = 2)`。
+
+冬季早班在可能需要除冰的条件下晚点率为 **`r weather_numbers(weather_winter$delay_rate[weather_winter$deicing == "Proxy positive"])`**，其余有明确代理状态的早班为 **`r weather_numbers(weather_winter$delay_rate[weather_winter$deicing == "Proxy negative"])`**。代理指标由气温、露点和冰冻降水构建，数据没有记录实际除冰作业。天气专题另列各组取消率和严重中断率、机场热图和冬季图表。以上结果描述观测关联，也可能受到班表构成、前序航班和天气匹配覆盖的影响。
+
 # 完成情况与研究边界
 
 | 工作项 | 验收成果 |
@@ -416,6 +473,7 @@ knitr::kable(month_events |> transmute(月份=month,时段=period,分母=n_eligi
 - [x] 三种同航线差值、三个纳入门槛和两组覆盖率已完成。
 - [x] 四季热图、84 格支撑数据和纽约三机场案例已完成。
 - [x] 全年及逐月取消、备降、严重中断和未知状态已核对。
+- [x] 21 个机场的天气匹配、分天气比较和调整模型已完成。
 
 # 第一次在自己的电脑上复现
 
