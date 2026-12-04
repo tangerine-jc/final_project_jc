@@ -1,0 +1,892 @@
+---
+title: "Section 5. Airport, Seasonal, and Geographic Differences in the Morning Flight Advantage"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    self_contained: true
+    code_folding: hide
+    theme: readable
+params:
+  data_dir: "data/bts/2025"
+---
+
+<style>
+.main-container { max-width: 1120px; }
+.main-container table { display: block; overflow-x: auto; font-variant-numeric: tabular-nums; }
+details { margin: 1rem 0; }
+summary { cursor: pointer; font-weight: 600; }
+</style>
+
+```{r setup, include=FALSE}
+library(data.table)
+library(ggplot2)
+library(knitr)
+opts_chunk$set(echo=FALSE, message=FALSE, warning=FALSE, dev="ragg_png", dpi=145,
+               fig.width=10, fig.height=4.6, out.width="100%", fig.align="center")
+font <- "sans"
+theme_set(theme_minimal(base_size=12, base_family=font) +
+            theme(panel.grid.minor=element_blank(), legend.position="bottom",
+                  axis.title=element_text(colour="#36585c")))
+reg <- c("Northeast","Southeast","South","Ohio Valley","Upper Midwest","Southwest","West","Northwest")
+ports <- list(c("BOS","EWR","JFK","LGA"), c("ATL","CLT","DCA","MCO","MIA"),
+              c("DFW","IAH"),"ORD",c("DTW","MSP"),c("DEN","PHX","SLC"),
+              c("LAS","LAX","SFO"),"SEA")
+mapping <- data.table(Origin=unlist(ports),region=rep(reg,lengths(ports)))
+reasons <- c("CarrierDelay","WeatherDelay","NASDelay","SecurityDelay","LateAircraftDelay")
+cause_names <- c("Air carrier","Extreme weather","National Airspace System","Security","Late-arriving aircraft","Unallocated")
+labels <- setNames(cause_names,c(reasons,"Unknown"))
+periods <- c("Morning","Later")
+events <- data.table(Origin=c("DFW","ORD","PHX","SEA"),
+                     date=as.IDate(c("2025-05-06","2025-07-06","2025-08-25","2025-09-15")))
+tab <- function(x) kable(x, digits=2, row.names=FALSE, col.names=gsub("_", " ", names(x), fixed=TRUE))
+```
+
+```{r raw-data, include=FALSE}
+base_dir <- path.expand(params$data_dir)
+if (!dir.exists(base_dir)) {
+  stop("BTS data folder not found: ", base_dir,
+       ". Place this Rmd in the project root beside the data folder.",
+       call. = FALSE)
+}
+
+files <- list.files(base_dir, pattern = "[.](zip|csv)$",
+                    recursive = TRUE, full.names = TRUE, ignore.case = TRUE)
+if (!length(files)) {
+  stop("No BTS ZIP or CSV files found in ", base_dir, ".", call. = FALSE)
+}
+
+read_bts <- function(file, columns) {
+  if (!grepl("[.]zip$", file, ignore.case = TRUE)) {
+    return(fread(file, select = columns, showProgress = FALSE))
+  }
+
+  members <- unzip(file, list = TRUE)$Name
+  csv <- members[grepl("[.]csv$", members, ignore.case = TRUE) &
+                   !grepl("(^|/)__MACOSX/|(^|/)[.]", members)]
+  if (length(csv) != 1L) {
+    stop("Expected one CSV inside ", basename(file), call. = FALSE)
+  }
+  extract_dir <- tempfile("bts-")
+  dir.create(extract_dir)
+  on.exit(unlink(extract_dir, recursive = TRUE), add = TRUE)
+  extracted <- unzip(file, files = csv, exdir = extract_dir, junkpaths = TRUE)
+  fread(extracted, select = columns, showProgress = FALSE)
+}
+cols <- c("Month","Origin","CRSDepTime","ArrDelay","FlightDate","Cancelled","Diverted",reasons)
+month_parts <- cause_parts <- event_parts <- vector("list", 12L)
+month_files <- rep(NA_character_, 12L)
+raw_n <- 0
+for (file in files) {
+  x <- read_bts(file, cols)
+  i <- unique(x$Month)
+  if (length(i) != 1L || !i %in% 1:12) {
+    stop("Expected a single valid Month value in ", basename(file), call. = FALSE)
+  }
+  if (!is.na(month_files[i])) {
+    stop("Two files for month ", i, ": ", month_files[i], " and ",
+         basename(file), ".", call. = FALSE)
+  }
+  month_files[i] <- basename(file)
+  raw_n <- raw_n+nrow(x)
+  x <- x[Origin %chin% mapping$Origin & between(CRSDepTime,600,2159) &
+           Cancelled==0 & Diverted==0 & !is.na(ArrDelay)]
+  x[mapping,on="Origin",region:=i.region]
+  x[,period:=fifelse(CRSDepTime<1000,"Morning","Later")]
+  x[,late:=ArrDelay>=15]
+  month_parts[[i]] <- x[,.(n=.N, late=sum(late), minutes=sum(pmax(ArrDelay,0))),
+                        by=.(region,Origin,Month,period)]
+  ev <- events[as.integer(format(date,"%m"))==i]
+  if (nrow(ev)) {
+    z <- x[Origin==ev$Origin]
+    z[,FlightDate:=as.IDate(FlightDate)]
+    event_parts[[i]] <- z[weekdays(FlightDate)==weekdays(ev$date),
+      .(n=.N,late=sum(late)),by=.(Origin,period,group=fifelse(FlightDate==ev$date,"Event day","Other matching weekdays"))]
+  }
+  z <- x[late==TRUE]
+  z[, total:=rowSums(.SD,na.rm=TRUE),.SDcols=reasons]
+  cause_parts[[i]] <- rbindlist(lapply(c(reasons,"Unknown"),function(k){
+    v <- if (k=="Unknown") as.numeric(z$total==0) else fcoalesce(as.numeric(z[[k]]),0)
+    shares <- if(k=="Unknown") v else fifelse(z$total>0,v/pmax(1,z$total),0)
+    z[,.(minutes=if(k=="Unknown") 0 else sum(v[.I]), involved=sum(v[.I]>0),
+         allocated=sum(shares[.I])),by=.(region,Month,period)][,cause:=k]
+  }))
+}
+if (anyNA(month_files)) {
+  stop("Missing BTS files for months ", paste(which(is.na(month_files)), collapse = ", "),
+       " in ", base_dir, ".", call. = FALSE)
+}
+air <- rbindlist(month_parts)
+causes <- rbindlist(cause_parts)
+event <- rbindlist(event_parts)
+season_of <- function(m) c("Winter","Winter","Spring","Spring","Spring","Summer","Summer","Summer","Fall","Fall","Fall","Winter")[m]
+air[,season:=season_of(Month)]
+causes[,season:=season_of(Month)]
+stopifnot(raw_n==7001619,sum(air$n)==3444827,sum(air$late)==820547,
+          abs(sum(causes$allocated)-sum(air$late))<1e-6)
+compare <- function(keys) {
+  g <- air[,.(Eligible=sum(n),Late=sum(late),Mean_delay=sum(minutes)/sum(n)),by=c(keys,"period")]
+  g[,Rate:=100*Late/Eligible]
+  wide <- dcast(g,as.formula(paste(paste(keys,collapse="+"),"~ period")),
+                value.var=c("Eligible","Late","Rate","Mean_delay"))
+  wide[,Gap:=fifelse(pmin(Eligible_Morning,Eligible_Later)>=30,
+                     Rate_Morning-Rate_Later,NA_real_)]
+  wide
+}
+am <- compare(c("region","Origin","Month"))
+rmth <- compare(c("region","Month"))
+ss <- compare(c("region","season"))
+annual <- compare("region")
+stopifnot(nrow(am)==252L,all(am$Gap<0),min(am$Eligible_Morning,am$Eligible_Later)>=30)
+```
+
+The progress report compared morning and later flights across 21 selected airports and examined the three New York-area airports in detail. This section extends that baseline in two ways. First, it follows the same airports across months, seasons, and eight NOAA climate regions and decomposes differences using reported delay categories. Then it widens the geographic scope to compare Hawaii, Alaska, and the contiguous United States.
+
+## 5.1 Selected airports and the New York case study
+
+The progress report starts with the 20 airports with the most scheduled departures in 2025. We add the three New York-area airports selected by the team and remove duplicates, giving 21 airports. LGA and EWR were already in the top 20. JFK ranked 22nd. The three airports are analyzed separately, which lets us compare schedules at major airports nationally and then take a closer look at New York.
+
+For this analysis, flights are grouped by scheduled local departure time at the origin. Morning is 06:00–09:59 and later is 10:00–21:59. A flight counts as late when it arrives at least 15 minutes after its scheduled arrival. Rates use completed, nondiverted flights with a recorded arrival delay. Winter pools January, February, and December 2025. Spring covers March–May, summer June–August, and fall September–November. Each airport-season cell requires at least 30 eligible flights in each departure period.
+
+For each origin airport, season, and departure period, we sum late arrivals and eligible flights before calculating rates. Each heatmap cell shows **morning minus later** in percentage points (pp). Read across a row to compare seasons for one airport, or down a column to compare airports within a season.
+
+```{r baseline-airport-heatmap, fig.height=7.4, fig.cap="Figure 5.1a. Seasonal gaps for 21 selected airports. Gray represents insufficient coverage."}
+baseline_order <- c("ORD", "DEN", "DFW", "ATL", "PHX", "CLT", "LAX", "LAS",
+                    "SEA", "MCO", "SFO", "BOS", "DCA", "LGA", "DTW", "EWR",
+                    "IAH", "SLC", "MSP", "MIA", "JFK")
+baseline_airport <- compare(c("Origin", "season"))
+baseline_airport[, Origin := factor(Origin, levels = rev(baseline_order))]
+baseline_airport[, season := factor(season, levels = c("Winter", "Spring", "Summer", "Fall"))]
+baseline_limit <- max(abs(baseline_airport$Gap), na.rm = TRUE)
+ggplot(baseline_airport, aes(season, Origin, fill = Gap)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = ifelse(is.na(Gap), "", sprintf("%.1f", Gap)),
+                colour = abs(Gap) > 0.64 * baseline_limit), size = 3) +
+  scale_colour_manual(values = c("TRUE" = "white", "FALSE" = "#173438"), guide = "none") +
+  scale_fill_gradient2(low = "#167182", mid = "white", high = "#a43b32", midpoint = 0,
+                       limits = c(-baseline_limit, baseline_limit), na.value = "grey90") +
+  labs(x = NULL, y = "Origin airport", fill = "Gap (pp)")
+```
+
+<details><summary>View counts, late-arrival rates, and gaps for all 84 airport-season cells</summary>
+
+```{r baseline-airport-support}
+baseline_support <- baseline_airport[, .(
+  Airport = as.character(Origin), Season = season,
+  Morning_late = Late_Morning, Morning_eligible = Eligible_Morning, Morning_rate = Rate_Morning,
+  Later_late = Late_Later, Later_eligible = Eligible_Later, Later_rate = Rate_Later,
+  Gap = Gap, Coverage = fifelse(is.na(Gap), "Insufficient coverage", "Meets threshold"))]
+stopifnot(nrow(baseline_support) == 84)
+tab(baseline_support[order(Airport, Season)])
+```
+
+</details>
+
+**How to verify a cell.** At JFK in summer, 1,195 of 8,014 morning flights arrived late (14.91%), compared with 5,820 of 17,274 later flights (33.69%). The gap was **−18.78 pp**, displayed as −18.8 in Figure 5.1a. A more negative gap indicates a larger morning advantage. If either period has fewer than 30 eligible flights, the cell is gray.
+
+All **`r sum(!is.na(baseline_airport$Gap))` of 84 cells** met the sample threshold. Figure 5.1b shows the underlying rates for each New York airport by season. The support table above provides the numerators and denominators.
+
+```{r baseline-nyc, fig.cap="Figure 5.1b. Seasonal morning and later late-arrival rates for the three New York-area airports."}
+baseline_nyc <- baseline_airport[as.character(Origin) %chin% c("JFK", "EWR", "LGA")]
+baseline_nyc_long <- melt(baseline_nyc, id.vars = c("Origin", "season"),
+                          measure.vars = c("Rate_Morning", "Rate_Later"),
+                          variable.name = "Period", value.name = "Rate")
+baseline_nyc_long[, Period := sub("^Rate_", "", Period)]
+ggplot(baseline_nyc_long, aes(season, Rate, fill = Period)) +
+  geom_col(position = "dodge", width = 0.65) +
+  facet_wrap(~ Origin) +
+  scale_fill_manual(values = c(Morning = "#155e75", Later = "#ae542a"), breaks = periods) +
+  theme(axis.text.x = element_text(angle = 35, hjust = 1)) +
+  labs(x = NULL, y = "Arrival delay ≥15 min (%)", fill = "Departure period")
+baseline_nyc_gaps <- dcast(baseline_nyc, Origin ~ season, value.var = "Gap")
+knitr::kable(baseline_nyc_gaps, digits = 2, row.names = FALSE,
+             caption = "Morning-minus-later gap (pp) by season at the New York-area airports")
+```
+
+The summer gaps were **−23.02 pp at LGA, −22.15 pp at EWR, and −18.78 pp at JFK**. Summer also had the most negative gap of the four seasons at each airport. These are pooled comparisons within each airport. Differences in route composition may affect comparisons across airports.
+
+**How to extend the New York case.** Figure 5.1b lets us compare seasons within an airport and airports within a season. At EWR, the gap moved from −6.89 pp in winter to −22.15 pp in summer, an increase in the morning advantage of about 15.26 pp. A follow-up could use EWR in summer to compare the crude gap among comparable flights with a route-, carrier-, and month-standardized gap. Explaining particular weather effects would require matched hourly observations.
+
+This baseline identifies where and when the difference is large. The first extension follows the same 21 airports across months and NOAA climate regions, then examines which reported delay categories contribute to the seasonal and annual gaps.
+
+## 5.2 Morning Flight Advantages across climate regions
+
+### Data and definitions
+
+This section selected the 20 airports with the most departures in 2025, then added the three New York City airports and removed duplicates. We assigned each origin airport to its state's NOAA climate region. The sample covers eight regions. Chicago O'Hare alone represents the Ohio Valley, and Seattle-Tacoma alone represents the Northwest. Flights are grouped by scheduled local departure time at the origin. Morning covers 06:00–09:59 and later covers 10:00–21:59. A flight counts as late if it arrived at least 15 minutes behind schedule. The denominator includes completed, nondiverted flights with a recorded arrival delay.
+
+In the eastern United States, the Northeast includes Connecticut, Delaware, Maine, Maryland, Massachusetts, New Hampshire, New Jersey, New York, Pennsylvania, Rhode Island, and Vermont. The Southeast includes Alabama, Florida, Georgia, North Carolina, South Carolina, and Virginia. Farther inland, the Ohio Valley comprises Illinois, Indiana, Kentucky, Missouri, Ohio, Tennessee, and West Virginia, while the Upper Midwest comprises Iowa, Michigan, Minnesota, and Wisconsin. The South includes Arkansas, Kansas, Louisiana, Mississippi, Oklahoma, and Texas.
+
+In the western United States, the Southwest includes Arizona, Colorado, New Mexico, and Utah. The West consists of California and Nevada, while the Northwest includes Idaho, Oregon, and Washington. The Northern Rockies and Plains region comprises Montana, Nebraska, North Dakota, South Dakota, and Wyoming. The 21 selected airports span eight of the nine regions. None is in the Northern Rockies and Plains, and two regions are each represented by a single airport: Chicago O’Hare (ORD) in the Ohio Valley and Seattle–Tacoma (SEA) in the Northwest. 
+
+The signed gap follows Section 5: morning late-arrival rate minus later-flight late-arrival rate, in percentage points (pp). A negative gap means that morning flights were less likely to arrive late. For each airport and season, sum late arrivals and eligible completions separately within each departure period, then calculate 100 × (morning late / morning eligible − later late / later eligible). A cell requires at least 30 eligible flights in each group. Monthly, regional, and annual extensions use the same pooled-count calculation at their respective levels. All differences use unrounded rates.
+
+
+The 12 monthly files contain 7,001,619 flight records. At the selected airports, 3,444,827 flights qualified for this comparison, including 924,591 morning and 2,520,236 later departures. Of these, 820,547 arrived late. The results describe the 2025 schedules at these airports.
+
+### Airport gaps by season
+
+Each row follows one origin airport from winter through fall. Each column compares all 21 airports in the same season. For example, the Chicago O'Hare (ORD) winter gap is −6.9 pp: among completed flights, about seven fewer per 100 arrived late in the morning group.
+
+```{r airport-seasons, fig.height=8, fig.cap="Figure 1. Section 5 airport-by-season heatmap. Each cell is the pooled morning rate minus the pooled later rate (pp). Teal indicates fewer late arrivals among morning flights. Gray denotes insufficient coverage."}
+airport_seasons <- compare(c("Origin","season"))
+airport_seasons[,season:=factor(season,levels=c("Winter","Spring","Summer","Fall"))]
+airport_order <- strsplit("ORD DEN DFW ATL PHX CLT LAX LAS SEA MCO SFO BOS DCA LGA DTW EWR IAH SLC MSP MIA JFK"," ")[[1]]
+stopifnot(nrow(airport_seasons)==84, setequal(airport_order, mapping$Origin),
+          !anyNA(airport_seasons$Gap))
+tiles <- function(d,axis_col,levels_y,x_col) {
+  d <- copy(d)
+  d[,axis_y:=factor(get(axis_col), levels=rev(levels_y))]
+  plot <- ggplot(d,aes(.data[[x_col]],axis_y,fill=Gap)) + geom_tile(colour="white") +
+    geom_text(aes(label=ifelse(is.na(Gap),"",sprintf("%.1f",Gap)),colour=abs(Gap)>17),
+              family=font,size=3.1) +
+    scale_colour_manual(values=c("FALSE"="#102f37","TRUE"="white"),guide="none") +
+    scale_fill_gradient2(low="#075e69",mid="white",high="#ae4235",midpoint=0,
+                         limits=c(-30,30),na.value="grey85",name="Gap (pp)") +
+    labs(x=if (x_col=="Month") "Month of 2025" else "Season",y=NULL) +
+    theme(panel.grid=element_blank())
+  if (x_col=="Month") plot <- plot + scale_x_continuous(breaks=1:12,expand=c(0,0))
+  plot
+}
+tiles(airport_seasons,"Origin",airport_order,"season")
+```
+
+<details><summary>Counts, rates (%), and signed gaps (pp) for all 84 airport-season cells</summary><div class="scroll">
+
+```{r airport-season-counts}
+tab(airport_seasons[order(match(Origin,airport_order),season),
+    .(Airport=Origin,Season=season,Morning_late=Late_Morning,Morning_eligible=Eligible_Morning,
+      Morning_rate=Rate_Morning,Later_late=Late_Later,Later_eligible=Eligible_Later,
+      Later_rate=Rate_Later,Gap)])
+```
+
+</div></details>
+
+### Monthly differences across airports
+
+```{r airports, fig.height=8, fig.cap="Figure 2. Signed gap by origin airport and month. Negative values indicate a lower late-arrival rate for morning flights."}
+tiles(am,"Origin",mapping$Origin,"Month")
+```
+
+Orlando (MCO) had the largest annual morning advantage (gap −19.82 points). Salt Lake City (SLC) had the smallest (−5.62). Even within the New York metropolitan area, the summer gaps were −18.78 points at JFK, −22.15 at Newark, and −23.02 at LaGuardia. Airports sharing a climate region can still differ in routes, schedules, and operating conditions.
+
+<details><summary>Flight counts, late arrivals, rates, and mean delay for all 252 airport-months</summary><div class="scroll">
+
+```{r month-detail}
+tab(am[order(match(region,reg),Origin,Month),
+       .(Region=region,Airport=Origin,Month=Month,Morning_flights=Eligible_Morning,Morning_late=Late_Morning,
+         Morning_rate=Rate_Morning,Later_flights=Eligible_Later,Later_late=Late_Later,
+         Later_rate=Rate_Later,Gap,Morning_mean_minutes=Mean_delay_Morning,Later_mean_minutes=Mean_delay_Later)])
+```
+
+</div></details>
+
+### Monthly differences across climate regions
+
+```{r regions, fig.cap="Figure 3. Monthly signed gap in percentage points across eight climate regions. Rates pool eligible flights within each departure period."}
+tiles(rmth,"region",reg,"Month")
+```
+
+The Southeast had the largest morning advantage in each month from January through April and again in June, when its gap reached −26.09 points. The Northeast led in July at −27.24. The advantage fell in all eight regions from July to August, with the Northeast gap narrowing to −14.41 points. The greatest distance between regions occurred in October and the smallest in December.
+
+<details><summary>Monthly leaders, lowest values, and regional spreads (percentage points)</summary>
+
+```{r spread}
+tab(rmth[,.(Largest_advantage=region[which.min(Gap)],Most_negative_gap=min(Gap),
+            Smallest_advantage=region[which.max(Gap)],Least_negative_gap=max(Gap),Spread=diff(range(Gap))),by=.(Month=Month)][order(Month)])
+```
+
+</details>
+
+<details><summary>Morning and later flight counts and late-arrival rates for all 96 region-months</summary>
+
+```{r region-rates}
+tab(rmth[order(match(region,reg),Month),.(Region=region,Month=Month,
+    Morning_flights=Eligible_Morning,Morning_rate=Rate_Morning,Later_flights=Eligible_Later,
+    Later_rate=Rate_Later,Morning_gap=Gap)])
+```
+
+</details>
+
+### Why the gap changes from winter to summer
+
+Winter combines January, February, and December of 2025. Spring covers March–May, summer June–August, and fall September–November. The first four numeric columns show late-arrival rates (%). The remaining columns show the signed gap (pp) and its summer-minus-winter change. A negative change means the morning advantage grew.
+
+```{r seasonal}
+w <- ss[season=="Winter"]; u <- ss[season=="Summer"]
+winter_summer <- merge(w,u,by="region",suffixes=c("_Winter","_Summer"))
+season_tab <- winter_summer[,.(Region=region,Winter_Morning=Rate_Morning_Winter,Winter_Later=Rate_Later_Winter,
+       Summer_Morning=Rate_Morning_Summer,Summer_Later=Rate_Later_Summer,
+       Winter_gap=Gap_Winter,Summer_gap=Gap_Summer,Gap_change=Gap_Summer-Gap_Winter)]
+tab(season_tab[order(Gap_change)])
+```
+
+```{r changes, fig.cap="Figure 4. Summer minus winter change in late-arrival rates. Negative values indicate improvement. The distance between the two points measures the increase in the morning advantage."}
+chg <- winter_summer[,.(region,Morning=Rate_Morning_Summer-Rate_Morning_Winter,
+                         Later=Rate_Later_Summer-Rate_Later_Winter)]
+chg[,region:=factor(region,levels=rev(reg))]
+ggplot(chg,aes(y=region)) + geom_vline(xintercept=0,colour="grey55",linetype=2) +
+ geom_segment(aes(x=Morning,xend=Later,yend=region),colour="#b2c4c5",linewidth=1.3) +
+ geom_point(aes(x=Morning,colour="Morning"),size=3.5) + geom_point(aes(x=Later,colour="Later"),size=3.5)+
+ scale_colour_manual(values=c("Morning"="#147578","Later"="#b6522e"))+
+ labs(x="Change in late-arrival rate (percentage points)",y=NULL,colour=NULL)
+```
+
+The Northeast and Southeast had similar annual advantages, but their seasonal patterns differed. In the Northeast, the morning late-arrival rate fell by 9.26 points from winter to summer. In the Southeast, the later-flight rate rose by 9.34 points. In the South, both rates rose, with later flights increasing by 14.76 points. In the Upper Midwest, both fell: the morning rate dropped 9.94 points and the later rate dropped 2.41. The West had the smallest seasonal shift in the signed gap, −4.74 points.
+
+<details><summary>Annual late-arrival rates (%) and signed gaps by season (pp)</summary>
+
+```{r all-seasons}
+by_season <- dcast(ss,region~season,value.var="Gap")
+profile <- merge(annual,by_season,by="region")
+tab(profile[order(match(region,reg)),.(Region=region,Annual_Morning_rate=Rate_Morning,
+      Annual_Later_rate=Rate_Later,Annual_gap=Gap,Winter,Spring,Summer,Fall)])
+```
+
+</details>
+
+### Delay minutes and the morning advantage
+
+Airlines report delay minutes in five categories. A category's share of minutes measures how much recorded delay time it accounts for. To estimate its share of the rate gap, each late flight is divided among its reported causes in proportion to their minutes. The allocated flight counts are then divided by all eligible flights in their departure period. For example, American Airlines flight 2880 from Chicago O'Hare to Palm Springs arrived 45 minutes late on January 6. The carrier attributed 27 minutes to a late-arriving aircraft and 18 to the National Airspace System (NAS). The flight therefore contributes 0.6 and 0.4, respectively, to those two categories. Eight late flights had no positive cause minutes and are counted as unallocated.
+
+```{r causes, fig.cap="Figure 5. Composition of attributed delay minutes by region. Security accounts for only 0.1% to 0.3% in each region."}
+mix <- causes[cause!="Unknown",.(minutes=sum(minutes)),by=.(region,cause)]
+mix[,share:=100*minutes/sum(minutes),by=region]
+mix[,Cause:=factor(labels[cause],levels=cause_names[1:5])]
+ggplot(mix,aes(share,factor(region,levels=rev(reg)),fill=Cause))+
+ geom_col(width=.68)+scale_fill_manual(values=c("#356a91","#d99638","#66939b","#9f829b","#205953"))+
+ labs(x="Share of attributed delay minutes (%)",y=NULL)
+```
+
+Late-arriving aircraft accounted for 43.1% of attributed minutes in the South (DFW and IAH) and 19.6% in the Upper Midwest, a 23.5-point difference. Airline operations accounted for the largest share of minutes in the Upper Midwest (48.3%) and Northwest (40.2%). Late-arriving aircraft led in the other six regions. The Northeast had the highest NAS share (29.4%). The extreme weather category captures minutes explicitly coded that way. Other weather effects may appear under NAS or propagate through a late-arriving aircraft. 
+
+```{r cause-gap}
+# Sum cause components to recover the gap. Subtract winter from summer to recover its change.
+decompose <- function(keys) {
+  d <- causes[,.(allocated=sum(allocated)),by=c(keys,"period","cause")]
+  n <- air[,.(n=sum(n)),by=c(keys,"period")]
+  d <- merge(d,n,by=c(keys,"period")); d[,rate:=100*allocated/n]
+  wide <- dcast(d, as.formula(paste(paste(c(keys,"cause"),collapse="+"),"~period")),value.var="rate")
+  wide[,part:=Morning-Later]
+  wide
+}
+ag <- decompose("region"); sg <- decompose(c("region","season"))
+delta <- dcast(sg,region+cause~season,value.var="part")
+delta[,part:=Summer-Winter]
+part_table <- function(x) {
+  z <- dcast(x,region~cause,value.var="part")
+  setnames(z,names(labels),unname(labels))
+  setnames(z,"region","Region");setcolorder(z,c("Region",cause_names))
+  z[order(match(Region,reg))]
+}
+reconcile <- merge(ag[,.(total=sum(part)),by=region],annual,by="region")
+stopifnot(max(abs(reconcile$total-reconcile$Gap))<1e-8)
+check_delta <- merge(delta[,.(total=sum(part)),by=region],season_tab,by.x="region",by.y="Region")
+stopifnot(max(abs(check_delta$total-check_delta$Gap_change))<1e-8)
+tab(part_table(ag))
+```
+
+The table above decomposes the **signed annual gap** by reported cause. Late-arriving aircraft had the most negative contribution in every region, including −9.40 points in the Northeast and −7.11 in the Northwest. In the seasonal comparison, the Northeast gap changed by −13.64 points from winter to summer, of which −9.22 points came from the NAS component. The South gap changed by −12.73 points, including −6.04 points from late-arriving aircraft.
+
+<details><summary>Change in each cause component from winter to summer (percentage points)</summary>
+
+```{r season-parts}
+tab(part_table(delta))
+```
+
+</details>
+
+### Weather, traffic, air traffic control, and airport capacity
+
+Low visibility and storms along approach routes can reduce the number of aircraft an airport can accept per hour. Scheduled demand can then exceed capacity even when the number of flights stays the same. Controllers may slow traffic, reroute flights, or hold aircraft on the ground. Runway construction, staffing shortages, and equipment outages can also reduce capacity. BTS combines several of these factors under NAS. FAA's OPSNET provides finer categories. The cases below use dated operating records, without a year-long flight-by-flight match to OPSNET. 
+
+| Climate region | Evidence from airport and weather records |
+|---|---|
+| Northeast | At Newark in spring 2025, runway construction coincided with terminal control staffing and communications problems. The FAA slowed arrivals and departures. The regional NAS total can therefore reflect several different capacity constraints. |
+| Southeast | Warm-season moisture and converging sea breezes support Florida thunderstorms. Wind direction helps determine when and where storms develop. On July 6, the FAA listed thunderstorms in Florida and diversion recovery at Miami, consistent with disruptions affecting some later flights. |
+| South | On May 6, thunderstorms triggered a morning ground stop for flights bound for Dallas/Fort Worth. The two Texas airports recorded the highest regional share of minutes explicitly attributed to extreme weather (8.8%). |
+| Ohio Valley | The FAA attributed a July 6 ground stop at Chicago O'Hare to thunderstorms. The same advisory listed taxiway construction as a separate operating condition. |
+| Upper Midwest | Minneapolis–Saint Paul reported capacity of 160 aircraft operations per hour under optimal conditions and 114 under instrument conditions associated with low ceilings or visibility, a reduction of about 29%. Runway work during parts of 2025 added another constraint. |
+| Southwest | A dust wall approached Phoenix Sky Harbor in the early evening on August 25. At Denver on July 6, the FAA cited both thunderstorms and traffic volume in its routing plan. These airports face distinct operating hazards within one climate region. |
+| West | Only 2.8% of attributed minutes were coded as extreme weather. At San Francisco, the FAA also recorded low ceilings and scheduled closures of some runways. The San Francisco case does not establish what happened at Las Vegas. |
+| Northwest | Seattle reported 15 go-arounds during fog and low visibility on September 15. Later flights departing Seattle that day nevertheless had a lower destination late-arrival rate than on other Mondays that month. The two measures cover different flight movements. |
+
+```{r reproduce, eval=FALSE}
+install.packages(c("data.table", "ggplot2", "knitr", "rmarkdown", "ragg", "tidyverse", "janitor"))
+rmarkdown::render("flight_section5_complete_EN.Rmd",
+                  params = list(data_dir = "data/bts/2025"))
+```
+
+### Findings
+
+Morning flights were less likely to arrive late in all 252 airport-month comparisons. The size of that advantage varied widely. In Orlando in July, 12.94% of morning flights arrived late, compared with 42.36% of later flights, a difference of about 29 late arrivals per 100 completed flights. In Detroit in February, the two rates were nearly equal at 26.99% and 27.40%.
+
+- October had the widest regional spread. The signed gap was −20.05 percentage points in the Northeast and −6.83 in the Northwest, a difference of 13.22 points. December had the narrowest spread at 4.84 points.
+- The morning advantage peaked in summer in all eight regions. In the Southeast, later flights became more prone to delay. In the Upper Midwest, both groups improved in summer, with a larger improvement among morning flights.
+- Late-arriving aircraft accounted for the largest component of the annual morning advantage in every region. This code traces a delay to the previous flight using the same aircraft. Weather, airport capacity, or airline operations may have triggered the original disruption.
+
+## 5.3 Hawaii and Alaska Analysis
+
+The climate-region extension uses the 21 selected airports. The next analysis broadens the sample to flights departing from airports in the 50 states. Its Mainland US comparison pools eligible flights from the 48 contiguous states. Both analyses use the same time windows and eligibility rules.
+
+**Reading the signs across sections.** Sections 5.1 and 5.2 use **morning minus later**, where a negative gap favors morning flights. Section 5.3 retains the original Hawaii and Alaska analysis convention, **later minus morning**, where a positive advantage favors morning flights. The two measures express the same rate difference with opposite signs.
+
+```{r hawaii-alaska-setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(janitor)
+
+knitr::opts_chunk$set(
+  echo = TRUE,
+  fig.width = 9,
+  fig.height = 5,
+  warning = FALSE,
+  message = FALSE
+)
+
+theme_set(theme_minimal())
+```
+
+
+```{r data_import}
+file_paths <- files
+
+stopifnot(length(file_paths) == 12)
+
+read_flight_data <- function(file_path) {
+  
+  read_csv(
+    file_path,
+    col_select = c(
+      Month, Origin, OriginState,
+      CRSDepTime, ArrDelay, Cancelled, Diverted
+    ),
+    show_col_types = FALSE
+  ) |>
+    clean_names() |>
+    filter(
+      origin_state %in% state.abb,
+      cancelled == 0,
+      diverted == 0,
+      !is.na(arr_delay)
+    ) |>
+    mutate(
+      crs_dep_time = as.numeric(crs_dep_time),
+      region = case_when(
+        origin_state == "HI" ~ "Hawaii",
+        origin_state == "AK" ~ "Alaska",
+        TRUE ~ "Mainland US"
+      ),
+      departure_group = case_when(
+        crs_dep_time >= 600 & crs_dep_time < 1000 ~ "Morning",
+        crs_dep_time >= 1000 & crs_dep_time < 2200 ~ "Non-morning",
+        TRUE ~ "Overnight"
+      ),
+      season = case_when(
+        month %in% c(12, 1, 2) ~ "Winter",
+        month %in% c(3, 4, 5) ~ "Spring",
+        month %in% c(6, 7, 8) ~ "Summer",
+        month %in% c(9, 10, 11) ~ "Fall"
+      ),
+      delayed = arr_delay >= 15
+    ) |>
+    filter(departure_group != "Overnight") |>
+    group_by(region, origin, month, season, departure_group) |>
+    summarize(
+      total_flights = n(),
+      delayed_flights = sum(delayed),
+      .groups = "drop"
+    )
+}
+
+flight_df <- file_paths |>
+  map(read_flight_data) |>
+  list_rbind() |>
+  mutate(
+    region = factor(
+      region,
+      levels = c("Hawaii", "Alaska", "Mainland US")
+    ),
+    departure_group = factor(
+      departure_group,
+      levels = c("Morning", "Non-morning")
+    ),
+    season = factor(
+      season,
+      levels = c("Spring", "Summer", "Fall", "Winter")
+    )
+  )
+
+head(flight_df)
+```
+
+
+```{r data_check}
+dim(flight_df)
+
+flight_df |>
+  count(region)
+
+flight_df |>
+  count(month)
+
+flight_df |>
+  count(departure_group)
+
+flight_df |>
+  group_by(region, departure_group) |>
+  summarize(
+    total_flights = sum(total_flights),
+    delayed_flights = sum(delayed_flights),
+    .groups = "drop"
+  )
+```
+
+
+### Overall Regional Comparison
+
+```{r regional_summary}
+regional_summary <- flight_df |>
+  group_by(region, departure_group) |>
+  summarize(
+    total_flights = sum(total_flights),
+    delayed_flights = sum(delayed_flights),
+    delay_rate = delayed_flights / total_flights,
+    .groups = "drop"
+  )
+
+regional_summary |>
+  mutate(
+    delay_rate = scales::percent(delay_rate, accuracy = 0.01)
+  ) |>
+  knitr::kable()
+```
+
+
+
+```{r regional_plot}
+regional_summary |>
+  ggplot(
+    aes(x = region, y = delay_rate, fill = departure_group)
+  ) +
+  geom_col(position = "dodge", width = 0.7) +
+  geom_text(
+    aes(label = scales::percent(delay_rate, accuracy = 0.01)),
+    position = position_dodge(width = 0.7),
+    vjust = -0.5,
+    size = 3.5
+  ) +
+  scale_y_continuous(
+    labels = scales::percent,
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Morning" = "#4C91C7",
+      "Non-morning" = "#E49A51"
+    )
+  ) +
+  labs(
+    title = "Arrival Delay Rates by Region",
+    subtitle = "Morning vs. non-morning flights in 2025",
+    x = NULL,
+    y = "Arrival Delay Rate",
+    fill = "Departure Time"
+  ) +
+  theme(legend.position = "bottom")
+```
+
+
+
+```{r regional_advantage}
+regional_advantage <- regional_summary |>
+  select(region, departure_group, delay_rate) |>
+  pivot_wider(
+    names_from = departure_group,
+    values_from = delay_rate
+  ) |>
+  mutate(
+    morning_advantage = (`Non-morning` - Morning) * 100
+  )
+
+regional_advantage |>
+  knitr::kable(digits = 4)
+```
+
+Across all three regions, morning flights exhibited lower arrival delay rates than non-morning flights in 2025. Hawaii had the lowest delay rates for both morning (`r scales::percent(regional_advantage$Morning[regional_advantage$region == "Hawaii"], accuracy = 0.01)`) and non-morning flights (`r scales::percent(regional_advantage[["Non-morning"]][regional_advantage$region == "Hawaii"], accuracy = 0.01)`). The mainland United States showed the largest morning-flight advantage at `r sprintf("%.2f", regional_advantage$morning_advantage[regional_advantage$region == "Mainland US"])` percentage points, followed by Hawaii (`r sprintf("%.2f", regional_advantage$morning_advantage[regional_advantage$region == "Hawaii"])` percentage points) and Alaska (`r sprintf("%.2f", regional_advantage$morning_advantage[regional_advantage$region == "Alaska"])` percentage points). These results suggest that the magnitude of the morning-flight advantage varies across geographic regions.
+
+
+### Monthly Analysis
+
+
+```{r monthly_summary}
+monthly_summary <- flight_df |>
+  group_by(region, month, departure_group) |>
+  summarize(
+    total_flights = sum(total_flights),
+    delayed_flights = sum(delayed_flights),
+    delay_rate = delayed_flights / total_flights,
+    .groups = "drop"
+  )
+
+monthly_summary
+```
+
+
+```{r monthly_plot, fig.width=10, fig.height=8}
+monthly_summary |>
+  ggplot(
+    aes(
+      x = month,
+      y = delay_rate,
+      color = departure_group
+    )
+  ) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  facet_wrap(~ region, ncol = 1) +
+  scale_x_continuous(
+    breaks = 1:12,
+    labels = month.abb
+  ) +
+  scale_y_continuous(
+    labels = scales::percent
+  ) +
+  scale_color_manual(
+    values = c(
+      "Morning" = "#4C91C7",
+      "Non-morning" = "#E49A51"
+    )
+  ) +
+  labs(
+    title = "Monthly Arrival Delay Rates by Region",
+    subtitle = "Morning vs. non-morning flights in 2025",
+    x = "Month",
+    y = "Arrival Delay Rate",
+    color = "Departure Time"
+  ) +
+  theme(legend.position = "bottom")
+```
+
+
+Morning flights exhibited lower arrival delay rates than non-morning flights across all three regions throughout 2025. Hawaii maintained relatively stable morning delay rates, while Alaska experienced higher non-morning delay rates during the summer months and December. In the mainland United States, the non-morning delay rate peaked in `r month.name[monthly_summary |> filter(region == "Mainland US", departure_group == "Non-morning") |> slice_max(delay_rate, n = 1, with_ties = FALSE) |> pull(month)]` at `r scales::percent(max(monthly_summary$delay_rate[monthly_summary$region == "Mainland US" & monthly_summary$departure_group == "Non-morning"]), accuracy = 0.01)`, while morning delay rates remained relatively stable during the summer. All three regions experienced an increase in arrival delay rates in December compared with November.
+
+
+### Seasonal Analysis
+
+
+```{r seasonal_summary}
+seasonal_summary <- flight_df |>
+  group_by(region, season, departure_group) |>
+  summarize(
+    total_flights = sum(total_flights),
+    delayed_flights = sum(delayed_flights),
+    delay_rate = delayed_flights / total_flights,
+    .groups = "drop"
+  )
+
+seasonal_advantage <- seasonal_summary |>
+  select(region, season, departure_group, delay_rate) |>
+  pivot_wider(
+    names_from = departure_group,
+    values_from = delay_rate
+  ) |>
+  mutate(
+    morning_advantage = (`Non-morning` - Morning) * 100
+  )
+
+seasonal_advantage |>
+  knitr::kable(digits = 4)
+```
+
+
+```{r seasonal_plot, fig.width=10, fig.height=5}
+seasonal_advantage |>
+  ggplot(
+    aes(
+      x = season,
+      y = morning_advantage,
+      color = region,
+      group = region
+    )
+  ) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    color = "gray50"
+  ) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 3) +
+  geom_text(
+    aes(label = round(morning_advantage, 1)),
+    vjust = -0.8,
+    show.legend = FALSE,
+    size = 3.5
+  ) +
+  scale_color_manual(
+    values = c(
+      "Hawaii" = "#E69F00",
+      "Alaska" = "#0072B2",
+      "Mainland US" = "#009E73"
+    )
+  ) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0.1, 0.2))
+  ) +
+  labs(
+    title = "Morning Flight Advantage Across Seasons",
+    subtitle = "Comparison of three geographic regions in 2025",
+    x = "Season",
+    y = "Morning Advantage (Percentage Points)",
+    color = "Region"
+  ) +
+  theme(legend.position = "bottom")
+```
+
+
+```{r seasonal_variation}
+seasonal_variation <- seasonal_advantage |>
+  group_by(region) |>
+  summarize(
+    min_advantage = min(morning_advantage),
+    max_advantage = max(morning_advantage),
+    range_advantage = max_advantage - min_advantage,
+    sd_advantage = sd(morning_advantage),
+    .groups = "drop"
+  ) |>
+  arrange(desc(range_advantage))
+
+seasonal_variation |>
+  knitr::kable(
+    digits = 2,
+    col.names = c(
+      "Region",
+      "Minimum Advantage (pp)",
+      "Maximum Advantage (pp)",
+      "Range (pp)",
+      "SD (pp)"
+    )
+  )
+```
+
+The morning-flight advantage remained positive across all three regions and all four seasons, although its magnitude varied considerably.
+
+Hawaii exhibited the most stable seasonal pattern, with a range of `r sprintf("%.2f", seasonal_variation$range_advantage[seasonal_variation$region == "Hawaii"])` percentage points and a standard deviation of `r sprintf("%.2f", seasonal_variation$sd_advantage[seasonal_variation$region == "Hawaii"])` percentage points.
+
+Alaska showed its largest morning-flight advantage in summer (`r sprintf("%.2f", seasonal_advantage$morning_advantage[seasonal_advantage$region == "Alaska" & seasonal_advantage$season == "Summer"])` percentage points) rather than winter (`r sprintf("%.2f", seasonal_advantage$morning_advantage[seasonal_advantage$region == "Alaska" & seasonal_advantage$season == "Winter"])` percentage points).
+
+The mainland United States exhibited the greatest seasonal variation, with a range of `r sprintf("%.2f", seasonal_variation$range_advantage[seasonal_variation$region == "Mainland US"])` percentage points. Its morning-flight advantage peaked in summer at `r sprintf("%.2f", seasonal_advantage$morning_advantage[seasonal_advantage$region == "Mainland US" & seasonal_advantage$season == "Summer"])` percentage points.
+
+These findings suggest that the relationship between scheduled departure time and arrival delays varies across geographic regions and seasons. However, these differences cannot be attributed solely to climatic conditions, as flight volume, airline operations, and airport characteristics may also contribute.
+
+### Airport–Season Analysis
+
+
+```{r airport_season_summary}
+airport_season_summary <- flight_df |>
+  filter(region %in% c("Hawaii", "Alaska")) |>
+  group_by(region, origin, season, departure_group) |>
+  summarize(
+    total_flights = sum(total_flights),
+    delayed_flights = sum(delayed_flights),
+    delay_rate = delayed_flights / total_flights,
+    .groups = "drop"
+  ) |>
+  filter(total_flights >= 30) |>
+  group_by(region, origin, season) |>
+  filter(n_distinct(departure_group) == 2) |>
+  ungroup()
+
+airport_season_advantage <- airport_season_summary |>
+  select(region, origin, season, departure_group, delay_rate) |>
+  pivot_wider(
+    names_from = departure_group,
+    values_from = delay_rate
+  ) |>
+  mutate(
+    morning_advantage = (`Non-morning` - Morning) * 100
+  )
+
+airport_season_advantage |>
+  knitr::kable(digits = 4)
+```
+
+
+```{r airport_season_heatmap, fig.width=10, fig.height=10}
+airport_season_advantage |>
+  ggplot(
+    aes(
+      x = season,
+      y = origin,
+      fill = morning_advantage
+    )
+  ) +
+  geom_tile(color = "white") +
+  geom_text(
+    aes(label = sprintf("%.1f", morning_advantage)),
+    size = 3
+  ) +
+  facet_grid(
+    region ~ .,
+    scales = "free_y",
+    space = "free_y"
+  ) +
+  scale_fill_gradient2(
+    low = "#D73027",
+    mid = "white",
+    high = "#4575B4",
+    midpoint = 0
+  ) +
+  labs(
+    title = "Morning Flight Advantage by Airport and Season",
+    subtitle = "Hawaii and Alaska in 2025",
+    x = "Season",
+    y = "Origin Airport",
+    fill = "Advantage (pp)",
+    caption = "Minimum of 30 completed flights per departure group."
+  ) +
+  theme(
+    panel.grid = element_blank(),
+    legend.position = "right"
+  )
+```
+
+
+
+```{r airport_season_comparison}
+airport_season_comparison <- airport_season_advantage |>
+  group_by(region) |>
+  summarize(
+    n_airports = n_distinct(origin),
+    n_combinations = n(),
+    positive_advantage = sum(morning_advantage > 0),
+    negative_advantage = sum(morning_advantage < 0),
+    prop_positive = mean(morning_advantage > 0),
+    .groups = "drop"
+  )
+
+airport_season_comparison |>
+  mutate(
+    prop_positive = scales::percent(
+      prop_positive, accuracy = 0.01
+    )
+  ) |>
+  knitr::kable()
+```
+
+The airport-level analysis further reveals differences in the consistency of the morning-flight advantage across Hawaii and Alaska.
+
+In Hawaii, all `r airport_season_comparison$n_combinations[airport_season_comparison$region == "Hawaii"]` eligible airport-season combinations exhibited a positive morning-flight advantage (`r scales::percent(airport_season_comparison$prop_positive[airport_season_comparison$region == "Hawaii"], accuracy = 0.01)`), ranging from `r sprintf("%.2f", min(airport_season_advantage$morning_advantage[airport_season_advantage$region == "Hawaii"]))` to `r sprintf("%.2f", max(airport_season_advantage$morning_advantage[airport_season_advantage$region == "Hawaii"]))` percentage points.
+
+In contrast, only `r scales::percent(airport_season_comparison$prop_positive[airport_season_comparison$region == "Alaska"], accuracy = 0.01)` of eligible airport-season combinations in Alaska exhibited a positive morning-flight advantage, with `r airport_season_comparison$negative_advantage[airport_season_comparison$region == "Alaska"]` combinations showing a reversal. The most pronounced reversal occurred at KTN in winter, with a morning-flight advantage of `r sprintf("%.2f", airport_season_advantage$morning_advantage[airport_season_advantage$origin == "KTN" & airport_season_advantage$season == "Winter"])` percentage points. Meanwhile, SIT exhibited the largest morning-flight advantage in summer, reaching `r sprintf("%.2f", airport_season_advantage$morning_advantage[airport_season_advantage$origin == "SIT" & airport_season_advantage$season == "Summer"])` percentage points.
+
+These findings suggest that regional averages may mask important airport-specific differences and that the punctuality advantage of morning flights is not universal across all airports and seasons.
+
+### Discussion and Limitations
+
+Our analysis demonstrates that morning flights generally exhibited lower arrival delay rates across Hawaii, Alaska, and the mainland United States in 2025. However, the magnitude and consistency of this advantage varied across geographic regions, seasons, and individual airports.
+
+Hawaii exhibited the most stable seasonal pattern, while the mainland United States showed the greatest seasonal variation. Alaska displayed substantial airport-level heterogeneity, with several airport-season combinations showing higher delay rates for morning flights.
+
+Although these findings highlight geographic and seasonal differences, several limitations should be acknowledged. First, geographic regions and seasons serve as proxies for climatic conditions rather than direct measures of weather. Second, differences in airline operations, route composition, and airport traffic may contribute to the observed patterns. Third, the exclusion of cancelled and diverted flights may affect the interpretation of overall flight reliability. Finally, the analysis is limited to 2025 and is descriptive rather than causal.
+
+Overall, booking a morning flight appears to be a reasonable strategy for reducing arrival delay risk, although its advantage may depend on the departure airport and season.
