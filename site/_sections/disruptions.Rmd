@@ -1,22 +1,49 @@
-## What changes when a trip is cancelled or diverted?
+## Cancellations, diversions and severe disruption
 
-Each denominator includes all eligible scheduled flights in that departure period. A severe disruption counts a flight once if it was cancelled, diverted or completed at least 60 minutes late. Unknown counts are specific to each outcome.
+Among eligible scheduled flights, **`r rate_text(main$severe_rate[1])` of morning flights** and **`r rate_text(main$severe_rate[2])` of later flights** experienced severe disruption. Cancellation and diversion rates were also lower in the morning. A severe disruption counts a flight once if it was cancelled, diverted or arrived at least 60 minutes late.
+
+```{r disruption-plot, fig.height=3.5, fig.alt="Cancellation, diversion and severe disruption rates are lower for morning departures."}
+by_outcome <- main |>
+  transmute(Period = factor(period_labels[period], levels = unname(period_labels)),
+            Cancellation = p(n_cancelled, n_eligible), Diversion = p(n_diverted, n_eligible),
+            `Severe disruption` = severe_rate) |>
+  pivot_longer(-Period, names_to = "Outcome", values_to = "Rate")
+ggplot(by_outcome, aes(Period, Rate, fill = Period)) +
+  geom_col(width = .58, show.legend = FALSE) +
+  facet_wrap(~ Outcome, scales = "free_y") +
+  geom_text(aes(label = rate_text(Rate)), vjust = -.45, size = 3.6) +
+  scale_fill_manual(values = period_colors) +
+  scale_y_continuous(expand = expansion(mult = c(0, .2))) +
+  labs(x = NULL, y = "Eligible scheduled flights (%)")
+```
 
 ```{r disruption-table}
-disruptions <- main |> select(period,n_eligible,n_cancelled,n_diverted,n_severe,
-                              n_cancel_unknown,n_divert_unknown,n_severe_unknown)
-knitr::kable(disruptions |> transmute(Period=period, Scheduled=n_eligible,
-  `Cancelled (%)`=p(n_cancelled,n_eligible), `Diverted (%)`=p(n_diverted,n_eligible),
-  `Severe (%)`=p(n_severe,n_eligible)),digits=2)
-knitr::kable(disruptions |> select(period,ends_with("_unknown")),
-  col.names=c("Period","Cancellation unknown","Diversion unknown","Severe status unknown"))
+knitr::kable(
+  main |> transmute(Period = period_labels[period], Scheduled = n_text(n_eligible),
+    `Cancelled` = paste0(n_text(n_cancelled), " (", rate_text(p(n_cancelled, n_eligible)), ")"),
+    `Diverted` = paste0(n_text(n_diverted), " (", rate_text(p(n_diverted, n_eligible)), ")"),
+    `Severe disruption` = paste0(n_text(n_severe), " (", rate_text(severe_rate), ")"),
+    `Unknown severe status` = n_severe_unknown),
+  caption = "Rates use all eligible scheduled flights, including records with unknown outcome status."
+)
 ```
 
-```{r disruption-plot, fig.height=3.1, fig.alt="Cancellation, diversion and severe disruption rates for morning and later flights."}
-by_outcome <- main |> transmute(Period=period, Cancelled=p(n_cancelled,n_eligible),
-  Diverted=p(n_diverted,n_eligible), Severe=p(n_severe,n_eligible)) |>
-  pivot_longer(-Period,names_to="Outcome",values_to="Rate")
-ggplot(by_outcome,aes(Outcome,Rate,fill=Period)) + geom_col(position="dodge",width=.65) +
-  scale_fill_manual(values=c(morning="#155e75",later="#a54829")) +
-  labs(x=NULL,y="Share of scheduled flights (%)")
+In the annual data, cancellation and diversion status were available for both periods. One later flight in September had unknown severe-disruption status and remains in the scheduled-flight denominator.
+
+<details><summary>Monthly disruption counts and known rates</summary>
+
+```{r monthly-disruptions}
+flight_months <- hourly |>
+  filter(period %in% periods) |>
+  summarise(across(starts_with("n_"), sum), .by = c(month, period)) |>
+  arrange(month, match(period, periods))
+knitr::kable(
+  flight_months |> transmute(Month = month, Period = period_labels[period], Scheduled = n_text(n_eligible),
+    `Cancelled (%)` = rate_text(p(n_cancelled, n_eligible)), `Cancellation unknown` = n_cancel_unknown,
+    `Diverted (%)` = rate_text(p(n_diverted, n_eligible)), `Diversion unknown` = n_divert_unknown,
+    `Severe (%)` = rate_text(p(n_severe, n_eligible)), `Severe unknown` = n_severe_unknown),
+  caption = "Monthly disruption rates and unknown outcomes."
+)
 ```
+
+</details>

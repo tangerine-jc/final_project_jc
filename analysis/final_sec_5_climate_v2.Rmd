@@ -1,7 +1,8 @@
 ---
 title: "Morning Flight Advantages Across Climate Regions"
+lang: en
 params:
-  data_dir: "data/bts/2025"
+  data_dir: "../data/bts/2025"
 ---
 
 ```{r setup, include=FALSE}
@@ -49,7 +50,7 @@ tab <- function(x) kable(x, digits=2, row.names=FALSE, col.names=gsub("_", " ", 
 
 ## Data and definitions
 
-Section 5 of the progress report examines how the morning flight advantage differs across major airports, including the three New York City airports. Here we extend that comparison to geographic regions and seasons. Airports face different weather and operating conditions throughout the year, and adding Hawaii and Alaska broadens the range of climates in our sample.
+The project’s airport and season analysis compares 21 origins, including the three New York City airports. This companion analysis extends that comparison to geographic regions and adds 12 airports in Hawaii and Alaska. Airports face different weather and operating conditions throughout the year, and adding Hawaii and Alaska broadens the range of climates in our sample.
 
 We retain the 21 origin airports from the main project report, which include the 20 airports with the most departures in 2025 and the three New York City airports, after removing duplicates. We also include five airports in Hawaii and seven in Alaska to extend the geographic comparison. We keep the selection of 33 airports fixed throughout the year so that the monthly and seasonal comparisons cover the same airports.
 
@@ -67,7 +68,7 @@ We calculate rates by dividing the number of late arrivals by the number of elig
 base_dir <- path.expand(params$data_dir)
 if (!dir.exists(base_dir)) {
   stop("BTS data folder not found: ", base_dir,
-       ". Place this Rmd in the project root beside the data folder.",
+       ". Check the data_dir parameter and the 12 BTS monthly files.",
        call. = FALSE)
 }
 
@@ -538,7 +539,7 @@ kable(event_summary[order(Origin, period, group)], digits = 2, row.names = FALSE
 
 ```{r reproduce, eval=FALSE}
 install.packages(c("data.table", "tidyverse", "knitr", "rmarkdown"))
-rmarkdown::render("final_sec_5_climate_revised_v2.Rmd")
+rmarkdown::render("analysis/final_sec_5_climate_v2.Rmd")
 ```
 
 ## Conclusion

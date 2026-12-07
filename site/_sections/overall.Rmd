@@ -1,13 +1,79 @@
-## How does arrival delay vary over the day?
+## National and monthly patterns
 
-The morning-minus-later difference is **`r sprintf("%.1f",overall_gap)` percentage points** for completed flights with a recorded arrival delay. The curve also includes overnight flights.
+Among completed flights with a recorded arrival delay, **`r rate_text(main$late_rate[1])` of morning flights** and **`r rate_text(main$late_rate[2])` of later flights** arrived at least 15 minutes late. The gap was **`r gap_text(overall_gap)` pp**. The hourly curve shows how delay rates varied over local scheduled departure times, including overnight.
 
-```{r hourly-curve, fig.alt="Arrival delay rate by scheduled local departure hour."}
+```{r hourly-curve, fig.alt="Arrival delay rate by scheduled local departure hour. The rate is generally lower in the morning and rises across the afternoon."}
 by_hour <- hourly |> summarise(late = sum(n_late15), valid = sum(n_arrival_valid), .by = hour)
-ggplot(by_hour, aes(hour, p(late, valid))) + geom_line(colour = "#155e75", linewidth = 1) +
-  geom_point(aes(size = valid), colour = "#155e75") +
+ggplot(by_hour, aes(hour, p(late, valid))) +
+  geom_line(colour = "#155e75", linewidth = 1) +
+  geom_point(colour = "#155e75", size = 2) +
   scale_x_continuous(breaks = seq(0, 23, 2)) +
-  labs(x = "Scheduled departure hour (local)", y = "Arrivals delayed ≥15 min (%)", size = "Valid flights")
-knitr::kable(main |> transmute(Period = period, Late = n_late15, Completed = n_arrival_valid,
-                               `Late (%)` = round(p(n_late15, n_arrival_valid),2)))
+  labs(x = "Scheduled departure hour (local)", y = "Arrivals delayed ≥15 min (%)")
+```
+
+```{r national-arrival-counts}
+knitr::kable(
+  main |> transmute(Period = period_labels[period], Late = n_late15,
+                    `Valid arrivals` = n_arrival_valid, `Late (%)` = rate_text(late_rate)),
+  format.args = list(big.mark = ","), caption = "Late-arrival counts and rates by departure period."
+)
+```
+
+### Month-by-month comparison
+
+```{r monthly-rates, fig.alt="Monthly late-arrival rates for morning and later flights."}
+monthly <- hourly |>
+  filter(period %in% periods) |>
+  summarise(late = sum(n_late15), valid = sum(n_arrival_valid), .by = c(month, period)) |>
+  mutate(rate = p(late, valid), Period = period_labels[period])
+month_wide <- monthly |>
+  select(-Period) |>
+  pivot_wider(names_from = period, values_from = c(late, valid, rate)) |>
+  arrange(month) |>
+  mutate(gap = rate_morning - rate_later)
+ggplot(monthly, aes(month, rate, colour = Period, group = Period)) +
+  geom_line(linewidth = 1) + geom_point(size = 2.5) +
+  scale_x_discrete(labels = function(x) month.abb[as.integer(substr(x, 6, 7))]) +
+  scale_color_manual(values = period_colors, breaks = unname(period_labels)) +
+  labs(x = "Month of 2025", y = "Arrivals delayed ≥15 min (%)", colour = NULL)
+```
+
+Morning flights had lower late-arrival rates in **`r sum(month_wide$gap < 0)` of `r nrow(month_wide)` months**. The gap was largest in `r month.name[as.integer(substr(month_wide$month[which.min(month_wide$gap)], 6, 7))]` (`r gap_text(min(month_wide$gap))` pp) and smallest in `r month.name[as.integer(substr(month_wide$month[which.max(month_wide$gap)], 6, 7))]` (`r gap_text(max(month_wide$gap))` pp). In the annual results, the later-flight rate rose to 35.57% in July while the morning rate stayed below 14%.
+
+<details><summary>Monthly counts, rates and gaps</summary>
+
+```{r monthly-arrival-counts}
+knitr::kable(
+  month_wide |> transmute(Month = month,
+    `Morning late` = late_morning, `Morning valid` = valid_morning, `Morning (%)` = rate_text(rate_morning),
+    `Later late` = late_later, `Later valid` = valid_later, `Later (%)` = rate_text(rate_later),
+    `Gap (pp)` = gap_text(gap)),
+  format.args = list(big.mark = ","), caption = "Monthly completed flights with valid arrival delays."
+)
+```
+
+</details>
+
+### Sensitivity to the morning cutoff
+
+We kept the 06:00 start and the 21:59 endpoint and moved the boundary between the two daytime groups. The gap remained negative under all three cutoffs.
+
+```{r cutoff-sensitivity}
+windows <- bind_rows(lapply(8:10, function(end_hour) {
+  hourly |>
+    mutate(period = departure_period(hour, end_hour)) |>
+    filter(period %in% periods) |>
+    summarise(late = sum(n_late15), valid = sum(n_arrival_valid), .by = period) |>
+    pivot_wider(names_from = period, values_from = c(late, valid)) |>
+    transmute(Cutoff = sprintf("%02d:59", end_hour),
+              valid_morning, valid_later,
+              morning = p(late_morning, valid_morning), later = p(late_later, valid_later),
+              difference = morning - later)
+}))
+knitr::kable(
+  windows |> transmute(`Morning ends` = Cutoff,
+    `Morning valid` = n_text(valid_morning), `Morning (%)` = rate_text(morning),
+    `Later valid` = n_text(valid_later), `Later (%)` = rate_text(later), `Gap (pp)` = gap_text(difference)),
+  caption = "Daytime comparisons under three morning cutoffs."
+)
 ```

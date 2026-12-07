@@ -8,7 +8,7 @@ output:
     code_folding: hide
     theme: readable
 params:
-  data_dir: "data/bts/2025"
+  data_dir: "../data/bts/2025"
 ---
 
 <style>
@@ -46,7 +46,7 @@ tab <- function(x) kable(x, digits=2, row.names=FALSE, col.names=gsub("_", " ", 
 base_dir <- path.expand(params$data_dir)
 if (!dir.exists(base_dir)) {
   stop("BTS data folder not found: ", base_dir,
-       ". Place this Rmd in the project root beside the data folder.",
+       ". Check the data_dir parameter and the 12 BTS monthly files.",
        call. = FALSE)
 }
 
@@ -413,8 +413,7 @@ Low visibility and storms along approach routes can reduce the number of aircraf
 
 ```{r reproduce, eval=FALSE}
 install.packages(c("data.table", "ggplot2", "knitr", "rmarkdown", "ragg", "tidyverse", "janitor"))
-rmarkdown::render("flight_section5_complete_EN.Rmd",
-                  params = list(data_dir = "data/bts/2025"))
+rmarkdown::render("analysis/flight_section5_integrated.Rmd")
 ```
 
 ### Findings

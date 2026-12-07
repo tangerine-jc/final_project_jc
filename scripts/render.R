@@ -1,7 +1,8 @@
 source("R/flights.R")
 args <- commandArgs(trailingOnly = TRUE)
-scope <- match.arg(if (length(args)) args[1] else "pilot", c("pilot","annual"))
-Sys.setenv(FLIGHT_TABLES = normalizePath(file.path("outputs",scope), mustWork = TRUE))
+scope <- match.arg(if (length(args)) args[1] else "annual", c("annual", "pilot"))
+Sys.setenv(FLIGHT_TABLES = normalizePath(file.path("outputs", scope), mustWork = TRUE))
+
 # RStudio's terminal on macOS may not export the bundled Pandoc location.
 if (!rmarkdown::pandoc_available()) {
   bundled <- Sys.glob("/Applications/RStudio.app/Contents/Resources/app/quarto/bin/tools/*/pandoc")
@@ -10,12 +11,24 @@ if (!rmarkdown::pandoc_available()) {
   if (length(candidate)) Sys.setenv(RSTUDIO_PANDOC = dirname(candidate[1]))
 }
 if (!rmarkdown::pandoc_available()) stop("Install Pandoc or set RSTUDIO_PANDOC to its directory.")
-out <- file.path("preview",scope)
+
+out <- file.path("preview", scope)
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
 out <- normalizePath(out)
-for (page in list.files("site", pattern = "^[a-z]+\\.Rmd$", full.names = TRUE)) {
-  rmarkdown::render(page, output_dir = out, quiet = TRUE, envir = new.env(parent = globalenv()),
-    output_format = rmarkdown::html_document(css = "style.css", self_contained = TRUE,
-      includes = rmarkdown::includes(before_body = "_nav.html")))
+nav <- normalizePath("site/_nav.html")
+css <- normalizePath("site/style.css")
+
+pages <- c(list.files("site", pattern = "^[a-z]+\\.Rmd$", full.names = TRUE),
+           "analysis/final_sec_5_climate_v2.Rmd")
+for (page in pages) {
+  name <- tools::file_path_sans_ext(basename(page))
+  if (name == "final_sec_5_climate_v2") name <- "climate"
+  rmarkdown::render(
+    page, output_file = paste0(name, ".html"), output_dir = out, quiet = TRUE,
+    envir = new.env(parent = globalenv()),
+    output_format = rmarkdown::html_document(
+      css = css, self_contained = TRUE, toc = name %in% c("report", "climate"), toc_depth = 2,
+      includes = rmarkdown::includes(before_body = nav))
+  )
 }
-message(file.path(out,"index.html"))
+message(file.path(out, "index.html"))

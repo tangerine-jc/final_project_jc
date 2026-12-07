@@ -4,6 +4,9 @@
 .Ruserdata
 .DS_Store
 /preview/
+/flight_progress_report.html
+/analysis/*.html
+/analysis/*_cache/
 /site/*.html
 !/site/_nav.html
 /site/*_files/

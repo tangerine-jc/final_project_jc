@@ -1,15 +1,36 @@
 ---
+lang: en
 title: "Are morning flights really more punctual?"
+subtitle: "U.S. domestic flights in 2025"
 ---
 
 ```{r setup, include=FALSE}
 source("_setup.R", local = TRUE)
 ```
 
-**`r scope_label`**
+Morning flights were **`r sprintf("%.1f", abs(overall_gap))` percentage points less likely to arrive at least 15 minutes late** in the `r if (scope == "annual") "2025 national data" else "February and August pilot data"`. These rates cover completed, non-diverted flights with a recorded arrival delay.
 
-When choosing between an early departure and a later one, how often does the flight arrive at least 15 minutes late? Across the months shown, the morning-minus-later difference was **`r sprintf("%.1f",overall_gap)` percentage points** among flights that completed their scheduled trip and had a recorded delay.
+<div class="arrival-compare">
+<div>
+<span>Morning · 06:00–09:59</span>
+<strong>`r rate_text(main$late_rate[1])`</strong>
+</div>
+<div>
+<span>Later · 10:00–21:59</span>
+<strong>`r rate_text(main$late_rate[2])`</strong>
+</div>
+</div>
 
-[Explore the hourly curve](overall.html) or [compare flights on the same route and carrier](routes.html). The [airport analysis](airports.html) shows geographic variation, and the [disruption analysis](disruptions.html) includes cancelled and diverted trips.
+<div class="project-links">
+[Read the full report](report.html){.report-link} [View the GitHub repository](https://github.com/tangerine-jc/final_project_jc)
+</div>
 
-Junze Cao, Chengshun Zhao, Cecilia Zhao, Cindy Wang and Zhiyue Liu. [Project repository](https://github.com/tangerine-jc/final_project_jc)
+## Explore the results
+
+- **[Time of day](overall.html)** · See the hourly curve and how the gap changed across months.
+- **[Comparable routes](routes.html)** · Compare morning and later departures on the same route, carrier and month.
+- **[Airports and seasons](airports.html)** · See the seasonal heatmap and JFK, LGA and EWR case study. The [regional analysis](climate.html) includes Hawaii and Alaska.
+- **[Trip disruptions](disruptions.html)** · Compare cancellations, diversions and severe disruptions across all eligible scheduled flights.
+- **[Departure weather](weather.html)** · Compare delay risk across rain, freezing conditions, thunderstorms, low visibility and normal weather.
+
+Junze Cao, Chengshun Zhao, Zhiyue Liu, Cecilia Zhao, and Cindy Wang. [Data and methods](methods.html)

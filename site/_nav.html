@@ -1,1 +1,15 @@
-<nav aria-label="Project navigation"><a href="index.html">Flight study</a><a href="methods.html">Data &amp; methods</a><a href="overall.html">Time of day</a><a href="routes.html">Routes</a><a href="airports.html">Airports</a><a href="disruptions.html">Disruptions</a><a href="weather.html">Weather</a><a href="report.html">Report</a></nav>
+<nav class="project-nav" aria-label="Project navigation">
+  <a class="project-home" href="index.html">Flight study</a>
+  <a href="overall.html">Time of day</a>
+  <a href="routes.html">Routes</a>
+  <a href="airports.html">Airports</a>
+  <a href="disruptions.html">Disruptions</a>
+  <a href="weather.html">Weather</a>
+  <a href="methods.html">Methods</a>
+  <a href="report.html">Full report</a>
+</nav>
+<script>
+  const page = window.location.pathname.split("/").pop() || "index.html";
+  const current = document.querySelector('.project-nav a[href="' + CSS.escape(page) + '"]');
+  if (current) current.setAttribute("aria-current", "page");
+</script>

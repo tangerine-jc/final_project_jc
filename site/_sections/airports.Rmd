@@ -1,19 +1,73 @@
-## Where does the morning difference vary?
+## Airports and seasons
 
-Airports are the 20 busiest origins in calendar 2025 plus JFK, LGA and EWR, with each airport shown once. Seasonal cells use the months available in this build. Grey denotes missing coverage or fewer than 30 valid completed flights in either period.
+We selected the 20 busiest origin airports in the 2025 BTS files plus JFK, LGA and EWR, removing overlaps for **21 origins**. Each airport–season cell requires at least 30 completed flights with recorded arrival delays in each period. Winter pools January, February and December of the same calendar year. The remaining three seasons use consecutive three-month groups. Grey cells indicate missing coverage or an insufficient denominator.
 
-```{r airport-season, fig.height=6.4, fig.alt="Airport-by-season heatmap of morning minus later arrival delay rates."}
-ranking <- readr::read_csv(file.path(input,"airport_ranking.csv"), show_col_types = FALSE) |> filter(study_airport)
-airports <- counts("airport_month_counts") |> filter(origin %in% ranking$Origin) |>
-  mutate(period = departure_period(hour), m = as.integer(substr(month,6,7)),
-         season = case_when(m %in% c(12,1,2) ~ "Dec–Feb", m <= 5 ~ "Mar–May", m <= 8 ~ "Jun–Aug", TRUE ~ "Sep–Nov")) |>
-  filter(period %in% c("morning","later")) |>
-  summarise(late=sum(n_late15), valid=sum(n_arrival_valid), .by=c(origin,season,period)) |>
-  pivot_wider(names_from=period, values_from=c(late,valid), values_fill=0) |>
-  mutate(diff=if_else(pmin(valid_morning,valid_later)>=30,p(late_morning,valid_morning)-p(late_later,valid_later),NA_real_),
-         origin=factor(origin,levels=rev(ranking$Origin)),season=factor(season,levels=c("Dec–Feb","Mar–May","Jun–Aug","Sep–Nov"))) |>
-  complete(origin,season)
-ggplot(airports,aes(season,origin,fill=diff)) + geom_tile(colour="white") +
-  scale_fill_gradient2(low="#167182",mid="white",high="#a43b32",midpoint=0,na.value="grey88") +
-  labs(x=NULL,y="Origin airport",fill="Gap (pp)")
+```{r airport-season, fig.height=6.4, fig.alt="Heatmap of the morning-minus-later late-arrival gap across 21 origin airports and four seasons."}
+ranking <- readr::read_csv(file.path(input, "airport_ranking.csv"), show_col_types = FALSE) |>
+  filter(study_airport)
+airports <- counts("airport_month_counts") |>
+  filter(origin %in% ranking$Origin, departure_period(hour) %in% periods) |>
+  mutate(period = departure_period(hour), m = as.integer(substr(month, 6, 7)),
+         season = season_labels[c(1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 1)[m]]) |>
+  summarise(late = sum(n_late15), valid = sum(n_arrival_valid), .by = c(origin, season, period)) |>
+  pivot_wider(names_from = period, values_from = c(late, valid), values_fill = 0) |>
+  mutate(morning = p(late_morning, valid_morning), later = p(late_later, valid_later),
+         diff = if_else(pmin(valid_morning, valid_later) >= 30, morning - later, NA_real_),
+         origin = factor(origin, levels = rev(ranking$Origin)),
+         season = factor(season, levels = season_labels)) |>
+  complete(origin, season)
+ggplot(airports, aes(season, origin, fill = diff)) +
+  geom_tile(colour = "white") +
+  scale_fill_gradient2(low = "#167182", mid = "white", high = "#a43b32",
+                       midpoint = 0, na.value = "grey88") +
+  labs(x = NULL, y = "Origin airport", fill = "Gap (pp)")
 ```
+
+```{r airport-season-summary, results="asis"}
+if (scope == "annual") {
+  qualified <- filter(airports, !is.na(diff))
+  smallest_gaps <- qualified |>
+    group_by(origin) |> slice_min(diff, n = 1, with_ties = FALSE) |> ungroup()
+  cat(sprintf("%s of %s qualifying cells had lower morning late-arrival rates. The gap was widest in summer at %s of the %s selected airports.\n\n",
+              sum(qualified$diff < 0), nrow(qualified), sum(smallest_gaps$season == "Summer"), nrow(ranking)))
+}
+```
+
+### New York City airports
+
+```{r nyc-case, fig.alt="Seasonal late-arrival rates for morning and later departures at EWR, JFK and LGA."}
+nyc <- filter(airports, origin %in% c("EWR", "JFK", "LGA"))
+nyc |> pivot_longer(all_of(periods), names_to = "period", values_to = "rate") |>
+  mutate(Period = period_labels[period]) |>
+  ggplot(aes(season, rate, colour = Period, group = Period)) +
+  geom_line(linewidth = .8, na.rm = TRUE) + geom_point(size = 2.5, na.rm = TRUE) +
+  facet_wrap(~ origin) + scale_color_manual(values = period_colors, breaks = unname(period_labels)) +
+  scale_x_discrete(labels = c(Winter = "Win", Spring = "Spr", Summer = "Sum", Fall = "Fall")) +
+  labs(x = NULL, y = "Arrivals delayed ≥15 min (%)", colour = NULL)
+```
+
+```{r nyc-summary, results="asis"}
+if (scope == "annual") {
+  summer <- filter(nyc, season == "Summer") |> arrange(desc(abs(diff)))
+  ewr_winter <- filter(nyc, origin == "EWR", season == "Winter")$diff
+  cat(sprintf("All three New York airports had their largest gaps in summer. Summer gaps were %s pp. At Newark (EWR), the gap was %s pp in winter.\n\n",
+              paste(paste(summer$origin, gap_text(summer$diff)), collapse = ", "),
+              gap_text(ewr_winter)))
+}
+```
+
+<details><summary>Airport–season counts, rates and gaps</summary>
+
+```{r airport-support}
+knitr::kable(
+  airports |> arrange(origin, season) |> transmute(Airport = origin, Season = season,
+    `Morning late` = late_morning, `Morning valid` = valid_morning, `Morning (%)` = rate_text(morning),
+    `Later late` = late_later, `Later valid` = valid_later, `Later (%)` = rate_text(later),
+    `Gap (pp)` = if_else(is.na(diff), "Insufficient coverage", gap_text(diff))),
+  format.args = list(big.mark = ","), caption = "Airport and season late-arrival denominators."
+)
+```
+
+</details>
+
+Read the [33-airport regional analysis](climate.html) for the existing climate-region, Hawaii and Alaska comparisons.

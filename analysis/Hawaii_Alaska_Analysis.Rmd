@@ -20,7 +20,7 @@ theme_set(theme_minimal())
 
 ```{r data_import}
 file_paths <- list.files(
-  path = "data/bts/2025",
+  path = "../data/bts/2025",
   pattern = "\\.zip$",
   full.names = TRUE
 )

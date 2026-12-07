@@ -1,11 +1,25 @@
-## Sample and definitions
+## Data and study definitions
 
-The calendar-year inventory covers 12 BTS monthly files. The analysis below uses **`r format(sum(hourly$n_eligible),big.mark=",")`** flights with valid dates, airports and scheduled departure times in the displayed months. Morning is 06:00–09:59 at the origin, later is 10:00–21:59, and the hourly curve includes overnight schedules. Midnight coded 2400 is assigned to hour 00.
+The Bureau of Transportation Statistics (BTS) Reporting Carrier On-Time Performance files record scheduled and actual operations for reporting carriers' U.S. domestic flights. The 12-file 2025 inventory contains **7,001,619 records from 352 origin airports**. We required a valid flight date, origin and destination, and scheduled departure time. The analysis uses **`r n_text(sum(hourly$n_eligible))` eligible scheduled flights** in the months shown. Monthly reconciliation checks compare the source inventory with the hourly, route, airport and daily count tables. In the full-year files, the selected flight key had zero extra matching records and the recorded 15-minute delay flag agreed with the flag derived from arrival delay. [BTS field definitions](https://www.transtats.bts.gov/Fields.asp?gnoyr_VQ=FGJ)
 
-An arrival counts as late at 15 minutes or more. This outcome uses non-cancelled, non-diverted flights with recorded arrival delays. Cancellation and diversion rates use all eligible scheduled flights. A negative morning-minus-later difference means fewer late arrivals per 100 completed flights in the morning. [BTS field definitions](https://www.transtats.bts.gov/Fields.asp?gnoyr_VQ=FGJ)
+- **Departure periods.** Morning covers 06:00–09:59 and later covers 10:00–21:59 in the origin airport's local scheduled time. The hourly curve also displays overnight flights. A recorded departure time of 2400 is assigned to hour 00.
+- **Late arrival.** An arrival at least 15 minutes after schedule. The denominator is completed, non-diverted flights with a recorded arrival delay.
+- **Trip disruptions.** Cancellation, diversion and severe disruption each use all eligible scheduled flights as the denominator. Severe disruption counts the union of cancellation, diversion and arrival at least 60 minutes late. Unknown outcomes are tallied separately.
+- **How to read differences.** We subtract the later rate from the morning rate in percentage points (pp). A gap of −10 pp means 10 fewer events per 100 flights in the morning, using the same type of denominator for both periods. Counts are pooled before rates are calculated.
+
+<details><summary>Monthly coverage and data checks</summary>
 
 ```{r monthly-audit}
-audit <- counts("monthly_qa")
-knitr::kable(audit |> select(month,raw,basic_excluded,unknown_hour,eligible,duplicate_key_extra),
- col.names=c("Month","Raw","Invalid date/airport","Unknown hour","Eligible","Extra matching keys"))
+flight_audit <- counts("monthly_qa")
+knitr::kable(
+  flight_audit |> select(month, raw, basic_excluded, unknown_hour, eligible,
+                         duplicate_key_extra, late_flag_disagreements),
+  col.names = c("Month", "Raw", "Invalid date or airport", "Invalid time", "Eligible",
+                "Extra matching keys", "Delay flag disagreements"),
+  format.args = list(big.mark = ","), caption = "Monthly BTS input and validation counts."
+)
 ```
+
+</details>
+
+The [repository](https://github.com/tangerine-jc/final_project_jc) provides the raw BTS files, a manifest with source URLs and SHA-256 hashes, the aggregate tables and the R scripts used to build and verify them. The [weather analysis](weather.html) documents its separate flight-matching checks.

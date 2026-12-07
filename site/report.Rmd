@@ -1,18 +1,32 @@
 ---
-title: "Morning flights and arrival punctuality"
+lang: en
+title: "Are morning flights really more punctual?"
+subtitle: "Final report · U.S. domestic flights in 2025"
+author: "Junze Cao, Chengshun Zhao, Zhiyue Liu, Cecilia Zhao, and Cindy Wang"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    self_contained: true
+    css: style.css
+    includes:
+      before_body: _nav.html
 ---
 
 ```{r setup, include=FALSE}
+input <- "../outputs/annual"
 source("_setup.R", local = TRUE)
 ```
 
-**`r scope_label`**
+## Summary
 
-Junze Cao, Chengshun Zhao, Cecilia Zhao, Cindy Wang and Zhiyue Liu
+Morning flights arrived at least 15 minutes late **`r rate_text(main$late_rate[1])`** of the time, versus **`r rate_text(main$late_rate[2])`** for later flights, among completed, non-diverted flights with recorded arrival delays. The morning advantage persisted within comparable routes, reporting carriers and months. It varied across airports, seasons and weather conditions. Among all eligible scheduled flights, severe disruptions affected **`r rate_text(main$severe_rate[1])`** of morning flights and **`r rate_text(main$severe_rate[2])`** of later flights.
 
-## Research question
+## Motivation, related work and research questions
 
-For a traveller choosing between scheduled departure times, how does arrival punctuality vary across the day? We examine the national pattern, comparable routes, airport differences and disrupted trips.
+Departure time is one of the choices a traveler can make before booking. We asked how often early and later departures arrived late, whether the gap persisted for comparable flights, and how the pattern varied across airports and seasons. The proposal also asked whether the advantage persisted when cancellations and diversions were counted as trip disruptions. During analysis, we extended the airport comparison to Hawaii and Alaska and matched departure weather at the 21 main study airports to examine whether the size of the gap varied with observed conditions. [Original proposal](https://github.com/tangerine-jc/final_project_jc/blob/main/proposal.md)
+
+The BTS delay reporting framework distinguishes late-arriving aircraft, carrier operations, extreme weather, security and National Aviation System delays. The FAA describes how weather can affect flights through traffic restrictions and conditions elsewhere in the network. These sources motivated two complementary comparisons. The geographic analysis uses NOAA climate regions to describe broad seasonal patterns, and the departure-weather analysis uses actual ASOS observations around scheduled departure. [BTS delay reporting](https://www.bts.gov/topics/airlines-and-airports/understanding-reporting-causes-flight-delays-and-cancellations) · [FAA on weather and delays](https://www.faa.gov/podcasts/the_air_up_there/its-sunny-why-my-flight-delayed) · [NOAA climate regions](https://www.psl.noaa.gov/data/usclimdivs/data/)
 
 ```{r child='_sections/methods.Rmd'}
 ```
@@ -26,9 +40,64 @@ For a traveller choosing between scheduled departure times, how does arrival pun
 ```{r child='_sections/airports.Rmd'}
 ```
 
+### Geographic and climate-region comparison
+
+The regional analysis kept the original 21 airports and added five Hawaii and seven Alaska origins. It pooled counts within the selected airports in eight NOAA regions of the contiguous U.S., Hawaii and Alaska. The 33-airport sample contained **3,582,773** completed daytime flights with valid arrival delays, including **839,970** late arrivals. Each period needed at least 30 valid arrivals for a comparison.
+
+All ten regions had lower annual morning late-arrival rates. Among selected airports, the largest annual gap was in the Northeast (**−15.54 pp**). Hawaii's rates were **6.56% morning and 15.37% later** (−8.81 pp), and Alaska's were **12.12% and 19.26%** (−7.14 pp). Alaska's morning advantage widened from winter to summer (−5.15 to −12.12 pp), while Hawaii's narrowed (−10.27 to −8.52 pp). The fixed list of airports also yielded **11 qualifying airport–month comparisons** where mornings were less punctual.
+
+The existing cause decomposition allocates each late arrival across the BTS categories in proportion to its recorded cause minutes, with an unallocated category for flights without reported cause minutes. Late-arriving aircraft made the largest contribution to the lower morning rate in all ten regions under that allocation. Regional membership and recorded delay categories describe patterns in the selected flights. A single airport represents each of the Ohio Valley and Northwest in this sample. [Full tables, figures and regional case studies](climate.html)
+
 ```{r child='_sections/disruptions.Rmd'}
 ```
 
-## Interpretation and remaining work
+## Weather at scheduled departure
 
-The observed differences describe scheduled flights within the displayed months. Route matching changes which flights contribute and how they are weighted. Seasonal cells reflect the months actually observed. The [full-year analysis](https://github.com/tangerine-jc/final_project_jc/blob/main/flight_progress_report.Rmd) compares three morning cutoffs and three minimum stratum sizes, and reports how coverage changes.
+At the 21 primary study origins, we matched each eligible flight to the latest classifiable ASOS report at or before scheduled departure, using a 60-minute window and converting local schedules to UTC. Five mutually exclusive categories distinguished Normal, Rain, Freezing, Thunderstorm and Low Visibility. The weather study documented unmatched flights, validated the join at JFK and reported airport-level coverage. [Iowa Environmental Mesonet ASOS archive](https://mesonet.agron.iastate.edu/request/download.phtml) · [Weather definitions and matching audit](weather.html)
+
+```{r weather-summary-setup, include=FALSE}
+weather <- new.env(parent = environment())
+source("../R/weather_report.R", local = weather)
+```
+
+Across all departure periods, **`r weather$number(weather$n_matched)` of `r weather$number(sum(weather$matches$n_eligible))`** eligible flights at those airports matched (`r weather$percent(weather$n_matched / sum(weather$matches$n_eligible))`). Among valid completed flights, the morning rate was lower in all five weather categories. The raw gap was largest in rain, while freezing conditions had high absolute delay rates in both periods. The raw intervals resample dates with both periods together in 2,000 bootstrap draws.
+
+```{r weather-gap, fig.alt="Morning-minus-later late-arrival gaps across five weather categories with date-bootstrap intervals."}
+weather$gap_plot
+```
+
+```{r weather-gap-table}
+weather$gaps |>
+  left_join(select(weather$adjusted, weather_category, adjusted_gap = risk_difference,
+                   adjusted_low = ci_low, adjusted_high = ci_high), by = "weather_category") |>
+  transmute(Weather = weather_category, Morning = weather$percent(morning),
+    Later = weather$percent(later), `Raw gap (pp)` = weather$points(risk_difference),
+    `Raw 95% interval (pp)` = weather$interval_text(ci_low, ci_high),
+    `Adjusted gap (pp)` = weather$points(adjusted_gap),
+    `Adjusted 95% interval (pp)` = weather$interval_text(adjusted_low, adjusted_high)) |>
+  knitr::kable(caption = "Raw and adjusted morning-minus-later late-arrival gaps among matched flights.")
+```
+
+A weighted linear probability model based on **`r weather$number(weather$model_summary$flights)`** valid arrivals included departure period, weather, their interaction and fixed effects for directional route, reporting carrier and month. Standard errors were clustered by flight date. The joint interaction test gave **F(`r weather$model_summary$df1`, `r weather$model_summary$df2`) = `r sprintf("%.2f", weather$model_summary$statistic)`, p < 0.001**. Relative to Normal, the adjusted morning advantage was larger by **`r sprintf("%.2f", -100 * weather$adjusted_rain$difference_vs_normal)` pp in Rain** and **`r sprintf("%.2f", -100 * weather$adjusted_low_visibility$difference_vs_normal)` pp in Low Visibility**. Pointwise contrasts against Normal for Freezing and Thunderstorm included zero.
+
+Winter morning flights had late-arrival rates of **`r weather$percent(weather$proxy_positive$delay_rate)`** when the weather met the potential de-icing proxy and **`r weather$percent(weather$proxy_negative$delay_rate)`** when it did not. This proxy uses temperature, dew point and frozen precipitation as indicators of possible icing conditions. [Winter results, denominators and interactive airport chart](weather.html#airports-and-winter-weather)
+
+## Discussion
+
+The national result held across all 12 months, three morning cutoffs, and three minimum sample sizes in the route analysis. The route-standardized gap applies to combinations that offer enough flights in both periods. Its magnitude was close to the pooled gap within those combinations. The separate scheduled-flight analysis shows that the morning advantage also appeared in cancellations, diversions and serious disruptions.
+
+The geographic and weather results qualify that average. A larger morning advantage can coexist with high absolute delay risk, as seen under low visibility and thunderstorms. The regional patterns and the BTS delay-category breakdown are consistent with delays carrying forward across aircraft rotations. Weather, traffic, and airport capacity may also contribute. The comparisons cannot isolate the effect of any one mechanism.
+
+This is an observational study of reporting carriers in a single year, with each flight given equal weight. Route, month and carrier comparisons leave differences in scheduling, actual operating conditions and prior aircraft movements. The weather analysis covers selected airports and recent observations at the origin. Unmatched flights may differ systematically, and a weather report around scheduled departure cannot capture conditions throughout a trip. The day-level uncertainty estimates account for within-date dependence and multi-day disruptions may introduce additional dependence. For travelers, the results give a 2025 baseline to consider alongside route, airport, season and current conditions.
+
+## Team contributions and reproducibility
+
+| Team member | Work incorporated in this report |
+|---|---|
+| Junze Cao | BTS ingestion, validation, analysis-ready tables and reproducibility documentation. |
+| Chengshun Zhao | National and time-of-day comparisons, monthly patterns, cutoff checks and the departure-weather analysis. |
+| Zhiyue Liu | Comparable-route design, common-weight estimates, coverage and threshold checks, and interpretation. |
+| Cecilia Zhao | Airport–season results, the New York case study, and the Hawaii and Alaska and regional analyses with Cindy. |
+| Cindy Wang | Cancellation, diversion and severe-disruption analysis, the regional analysis with Cecilia, and website integration. |
+
+The public pages are generated from R Markdown. The repository includes the committed annual and weather summaries, the original specialist notebooks and instructions to rebuild the analysis. [Project code and data](https://github.com/tangerine-jc/final_project_jc)

@@ -1,7 +1,7 @@
 ---
 title: "Morning Flight Advantages across climate regions"
 params:
-  data_dir: "data/bts/2025"
+  data_dir: "../data/bts/2025"
 ---
 
 ```{r setup, include=FALSE}
@@ -42,7 +42,7 @@ The signed gap follows Section 5: morning late-arrival rate minus later-flight l
 base_dir <- path.expand(params$data_dir)
 if (!dir.exists(base_dir)) {
   stop("BTS data folder not found: ", base_dir,
-       ". Place this Rmd in the project root beside the data folder.",
+       ". Check the data_dir parameter and the 12 BTS monthly files.",
        call. = FALSE)
 }
 
@@ -327,7 +327,7 @@ Low visibility and storms along approach routes can reduce the number of aircraf
 
 ```{r reproduce, eval=FALSE}
 install.packages(c("data.table","ggplot2","knitr","rmarkdown","ragg"))
-rmarkdown::render("flight_climate_2025_EN.Rmd")
+rmarkdown::render("analysis/flight_climate_2025.Rmd")
 ```
 
 ## Findings
