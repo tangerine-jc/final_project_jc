@@ -1,36 +1,175 @@
 ---
 lang: en
-title: "Are morning flights really more punctual?"
-subtitle: "U.S. domestic flights in 2025"
+pagetitle: "Are morning flights really more punctual?"
+description: "An interactive analysis of arrival delays and disruptions on U.S. domestic flights in 2025."
 ---
 
 ```{r setup, include=FALSE}
 source("_setup.R", local = TRUE)
+source("_route_analysis.R", local = TRUE)
+if (!exists("route_map", inherits = FALSE)) {
+  source("../R/route_map.R", local = TRUE)
+  route_map <- withr::with_dir("..", route_map_data(scope))
+}
+if (scope == "annual") {
+  if (!exists("regional", inherits = FALSE)) {
+    source("../R/climate.R", local = TRUE)
+    regional <- regional_analysis("../data/bts/2025")
+  }
+  trips <- as_tibble(regional$daytime_trips) |>
+    arrange(match(period, periods)) |>
+    mutate(rate = p(events, scheduled))
+  stopifnot(all(trips$scheduled == main$n_eligible))
+}
+escape <- htmltools::htmlEscape
+ports <- route_map$airports
+example_codes <- c("JFK", "LGA", "EWR")
+examples <- lapply(example_codes, function(code) {
+  port <- ports[match(code, ports$code), ]
+  row <- route_map$routes |> filter(origin_id == port$id, map) |> slice_head(n = 1)
+  stopifnot(nrow(row) == 1L)
+  dest <- ports[match(row$dest_id, ports$id), ]
+  list(from = port, to = dest, row = row)
+})
 ```
 
-Morning flights were **`r sprintf("%.1f", abs(overall_gap))` percentage points less likely to arrive at least 15 minutes late** in the `r if (scope == "annual") "2025 national data" else "February and August pilot data"`. These rates cover completed, non-diverted flights with a recorded arrival delay.
+````{=html}
+<div id="flight-home">
+<section class="flight-hero" aria-labelledby="flight-question">
+  <div class="hero-story">
+    <h1 id="flight-question">Are morning<span class="tablet-break"></span> flights<span class="wide-break"></span> really<span class="tablet-break"></span> more punctual?</h1>
+    <p class="study-scope">U.S. domestic flights &nbsp;/&nbsp; `r scope_label`</p>
+    <p class="hero-finding">The morning rate was <strong>`r gap_text(abs(overall_gap))` percentage points lower</strong>.</p>
+    <div class="hero-rates" aria-label="Share of valid arrivals at least 15 minutes late">
+      <div class="rate-morning">
+        <span>Morning <small>06:00–09:59</small></span>
+        <strong>`r rate_text(main$late_rate[1])`</strong>
+      </div>
+      <div>
+        <span>Later <small>10:00–21:59</small></span>
+        <strong>`r rate_text(main$late_rate[2])`</strong>
+      </div>
+    </div>
+    <p class="hero-definition">Arrived at least 15 minutes late, among completed, non-diverted flights with a recorded arrival delay. Times are local to the origin airport.</p>
+    <div class="hero-actions">
+      <a class="flight-button flight-button-primary" href="#explore-routes">Explore routes <span aria-hidden="true">↓</span></a>
+      <a class="flight-button flight-button-secondary" href="report.html">Read the full report</a>
+    </div>
+  </div>
+  <figure id="route-map" class="globe-figure" aria-labelledby="map-caption" tabindex="-1">
+    <div class="map-register"><span>Route network</span><span>2025 BTS data</span></div>
+    <div class="map-stage" data-map-state="static" role="group" aria-label="Route globe">
+      <img class="map-poster" src="assets/route-overview.png" data-external="1" width="720" height="720" fetchpriority="high" alt="North American view of the 2025 U.S. domestic route network, showing concentrations around major airport hubs." />
+      <div id="route-globe" class="map-live" aria-hidden="true"></div>
+      <div class="map-zoom" id="map-zoom" hidden>
+        <button class="map-control zoom-in" type="button" data-zoom="0.76" aria-label="Zoom in"></button>
+        <button class="map-control zoom-out" type="button" data-zoom="1.32" aria-label="Zoom out"></button>
+      </div>
+    </div>
+    <figcaption id="map-caption">
+      <div class="map-caption-top">
+        <strong>`r if (scope == "annual") "2025 domestic routes" else "2025 pilot routes"` · illustrative arcs</strong>
+        <span id="map-movement">
+          <button class="map-control" id="map-camera-mode" type="button" aria-pressed="false" hidden>Touch controls</button>
+          <button class="map-control" id="map-motion" type="button" hidden>Pause motion</button>
+          <button class="map-control" id="map-reset" type="button" hidden>Reset view</button>
+        </span>
+      </div>
+      <div class="map-key"><span><i class="key-dot" aria-hidden="true"></i>Airport</span><span><i class="key-volume" aria-hidden="true"></i>Brighter or thicker = more scheduled flights</span><span><i class="key-focus" aria-hidden="true"></i>Highlighted route or origin</span></div>
+      <p id="map-coverage">Static view · `r n_text(sum(route_map$routes$map))` observed directional routes.</p>
+      <p id="map-status" role="status">Interactive view loads when available. Browse the route list below.</p>
+      <p class="visually-hidden" id="map-keyboard-hint" hidden>When the globe is focused, use the arrow keys to rotate. Use the Zoom in and Zoom out buttons to change scale.</p>
+      <a id="map-selected-link" href="#route-detail" hidden>Read the selected route details</a>
+    </figcaption>
+  </figure>
+</section>
 
-<div class="arrival-compare">
-<div>
-<span>Morning · 06:00–09:59</span>
-<strong>`r rate_text(main$late_rate[1])`</strong>
+<section class="route-explorer feature-section" aria-labelledby="explore-routes">
+  <div class="section-lead">
+    <h2 id="explore-routes" tabindex="-1">Explore routes</h2>
+    <p>Choose a departure airport to see where it flew. Each arc connects an observed origin and destination.</p>
+  </div>
+  <div class="explorer-panel">
+    <div id="route-controls" class="route-controls" hidden>
+      <div><label for="airport-search">Find an airport</label><input id="airport-search" name="airport-search" type="search" autocomplete="off" spellcheck="false" placeholder="Code or city, e.g. JFK…" /></div>
+      <div><label for="airport-select">Departure airport</label><select id="airport-select" name="origin"><option value="">All airports</option></select></div>
+      <div><label for="route-select">Route</label><select id="route-select" name="route"><option value="">Choose a route</option></select></div>
+      <div class="airport-shortcuts"><span>Quick picks</span><button type="button" data-airport="JFK">JFK</button><button type="button" data-airport="LGA">LGA</button><button type="button" data-airport="EWR">EWR</button><button id="all-airports" type="button">All airports</button></div>
+      <p id="airport-search-status" class="visually-hidden" role="status"></p>
+    </div>
+    <div id="route-detail" class="route-detail" tabindex="-1" aria-live="polite" aria-atomic="true">
+      <p>`r n_text(nrow(route_map$routes))` observed directional airport pairs. Choose a route for its arrival rates, valid-arrival counts and scheduled volume.</p>
+    </div>
+    <details id="route-examples">
+      <summary>New York route examples</summary>
+      <ul class="route-examples-list">
+```{r route-fallback, results='asis'}
+for (example in examples) {
+  r <- example$row
+  cat(sprintf('<li><strong>%s to %s</strong> <span>%s scheduled flights</span><br>Morning %s (%s valid) · Later %s (%s valid)</li>\n',
+    escape(example$from$code), escape(example$to$code), n_text(r$scheduled),
+    rate_text(p(r$morning_late, r$morning_valid)), n_text(r$morning_valid),
+    rate_text(p(r$later_late, r$later_valid)), n_text(r$later_valid)))
+}
+```
+      </ul>
+    </details>
+    <p class="explorer-source"><a id="return-to-globe" href="#route-map" hidden>View on the globe</a><a href="methods.html#route-map-data">Route data, coordinates and selection rules</a></p>
+  </div>
+</section>
+
+<section class="finding-section feature-section" aria-labelledby="arrival-heading">
+  <div>
+    <h2 id="arrival-heading">Delay risk rose through the day</h2>
+    <p>Share arriving at least 15 minutes late among `r n_text(sum(day_windows$valid))` completed, non-diverted daytime flights with a recorded arrival delay.</p>
+    <div class="day-chart">
+```{r home-day-chart, results='asis'}
+for (i in seq_len(nrow(day_windows))) {
+  day <- day_windows[i, ]
+  label <- strsplit(as.character(day$window), ", ", fixed = TRUE)[[1]]
+  cat(sprintf(paste0(
+    '<div class="day-row"><div class="day-label"><strong>%s</strong> <span>%s</span></div>',
+    '<div class="day-bar" aria-hidden="true"><span style="--bar-width: %.3f%%"></span></div>',
+    '<strong class="day-value">%s</strong><small>%s valid arrivals</small></div>\n'),
+    label[1], label[2], day$rate / 40 * 100, rate_text(day$rate), n_text(day$valid)))
+}
+```
+      <div class="day-axis" aria-hidden="true"><span>0%</span><span>10%</span><span>20%</span><span>30%</span><span>40%</span></div>
+    </div>
+    <a href="overall.html">See the hourly and monthly results</a>
+  </div>
+```{r home-disruption, results='asis'}
+if (scope == "annual") cat(sprintf(paste0(
+  '<div class="trip-comparison"><h2>When a trip was disrupted</h2>',
+  '<p>Cancelled, diverted or arrived at least 15 minutes late.</p>',
+  '<dl><div><dt>Morning</dt><dd>%s</dd><dd>%s scheduled flights</dd></div>',
+  '<div><dt>Later</dt><dd>%s</dd><dd>%s scheduled flights</dd></div></dl>',
+  '<p>Denominator includes all eligible scheduled flights in each window. ',
+  'One later flight with an unknown outcome remains in the denominator.</p>',
+  '<a href="disruptions.html">See cancellations and diversions</a></div>\n'),
+  rate_text(trips$rate[1]), n_text(trips$scheduled[1]),
+  rate_text(trips$rate[2]), n_text(trips$scheduled[2])))
+```
+</section>
+
+<div id="explore-the-results" aria-hidden="true"></div>
+<section class="further-section feature-section" aria-labelledby="read-more">
+  <div class="section-lead">
+    <h2 id="read-more">What changes the gap?</h2>
+    <p>We grouped `r n_text(sum(hourly$n_eligible))` reported flights by scheduled local departure time using the <a href="https://www.transtats.bts.gov/Fields.asp?gnoyr_VQ=FGJ">BTS Reporting Carrier On-Time Performance data</a>. These are observed differences from `r if (scope == "annual") "one year" else "two pilot months"`.</p>
+  </div>
+  <ul class="story-links">
+    <li><a href="routes.html">Comparable routes</a><span>`r gap_text(primary_routes$standardized)` pp with common weights within route, carrier and month, covering `r sprintf("%.1f%%", route_coverage)` of valid daytime arrivals.</span></li>
+    <li><a href="airports.html">Airports and seasons</a><span>How the gap varied over the year, including JFK, LGA and EWR.</span></li>
+    <li><a href="weather.html">Departure weather</a><span>Explore how the comparisons change when both periods share an airport and local date.</span></li>
+    <li><a href="climate.html">Regional analysis</a><span>Compare ten regions, including Alaska and Hawaii.</span></li>
+  </ul>
+</section>
+
+<footer class="project-footer">
+  <p><strong>A P8105 final project.</strong> Junze Cao, Chengshun Zhao, Zhiyue Liu, Cecilia Zhao, and Cindy Wang.</p>
+  <p><a href="report.html">Full report</a> · <a href="methods.html">Data and methods</a> · <a href="https://github.com/tangerine-jc/final_project_jc">GitHub</a></p>
+</footer>
 </div>
-<div>
-<span>Later · 10:00–21:59</span>
-<strong>`r rate_text(main$late_rate[2])`</strong>
-</div>
-</div>
-
-<div class="project-links">
-[Read the full report](report.html){.report-link} [View the GitHub repository](https://github.com/tangerine-jc/final_project_jc)
-</div>
-
-## Explore the results
-
-- **[Time of day](overall.html)** · See the hourly curve and how the gap changed across months.
-- **[Comparable routes](routes.html)** · Compare morning and later departures on the same route, carrier and month.
-- **[Airports and seasons](airports.html)** · See the seasonal heatmap and JFK, LGA and EWR case study. The [regional analysis](climate.html) includes Hawaii and Alaska.
-- **[Trip disruptions](disruptions.html)** · Compare cancellations, diversions and severe disruptions across all eligible scheduled flights.
-- **[Departure weather](weather.html)** · Compare delay risk across rain, freezing conditions, thunderstorms, low visibility and normal weather.
-
-Junze Cao, Chengshun Zhao, Zhiyue Liu, Cecilia Zhao, and Cindy Wang. [Data and methods](methods.html)
+<script defer src="assets/flight-globe.js" data-external="1"></script>
+````

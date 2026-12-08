@@ -13,6 +13,7 @@ Junze Cao, Chengshun Zhao, Zhiyue Liu, Cecilia Zhao, and Cindy Wang.
 | [site/](site/) | Website pages, shared figures and tables, and the [final report source](site/report.Rmd). The report and topic pages use the same national, route, airport and disruption sections. |
 | [analysis/](analysis/) | [Final regional notebook](analysis/final_sec_5_climate_v2.Rmd), the [Hawaii and Alaska write-up](analysis/Hawaii_Alaska_Analysis.md), and the earlier [climate](analysis/flight_climate_2025.Rmd) and [integrated airport](analysis/flight_section5_integrated.Rmd) notebooks. |
 | [data/bts/2025/](data/bts/2025/) | Twelve original BTS ZIP files. The [source manifest](outputs/annual/data_manifest.csv) records filenames, download URLs, row counts and checksums. |
+| [data/reference/](data/reference/) | Airport coordinate snapshot, source ZIP hashes and Earth imagery credits. |
 | [outputs/annual/](outputs/annual/) | Monthly quality checks, airport rankings, and counts by hour, route–carrier–month–hour, airport–month–hour and date–period. |
 | [outputs/weather/](outputs/weather/) | ASOS station coverage, JFK validation, match audits, weather-stratified rates, bootstrap intervals and adjusted comparisons. |
 | [R/](R/) and [scripts/](scripts/) | Data definitions, build scripts, validation and website rendering. |
@@ -35,16 +36,37 @@ R_LIBS_USER="$PWD/.report-library" Rscript --vanilla scripts/render.R annual
 
 In the remaining commands, set `R_LIBS_USER="$PWD/.report-library"` when using the restored library.
 
-Open `preview/annual/index.html` or `preview/annual/report.html`. The site uses the committed annual and weather summary tables. The final report and regional appendix share results computed from the committed BTS ZIPs, including the scheduled-flight composite and regional summaries. Generated HTML for the public site is served from the `gh-pages` branch. To revisit the two-month pilot, use `Rscript --vanilla scripts/render.R pilot`.
+Serve the rendered directory over HTTP for the interactive route explorer.
 
-## Verify the public release
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1 --directory preview/annual
+```
+
+Open [the local homepage](http://127.0.0.1:8765/) or [the local report](http://127.0.0.1:8765/report.html). The final report and regional appendix share results computed from the original BTS ZIPs, including the scheduled-flight composite and regional summaries. The weather pages use the committed summary tables, including the airport-day counts used for the 14-day moving-block sensitivity analysis. To render the two-month pilot, use `Rscript --vanilla scripts/render.R pilot`.
+
+The build emits nine HTML pages, `style.css` and `assets/` in `preview/annual`. The assets include the derived route JSON and static overview. GitHub Pages serves the contents of that directory from the root of the `gh-pages` branch. When publishing, include the assets and preserve the release message line `Source commit <main SHA>`. All in-site URLs are relative, including the route explorer’s assets.
+
+### Globe and fonts
+
+The site ships the official [Globe.GL 2.45.1 distribution](https://cdn.jsdelivr.net/npm/globe.gl@2.45.1/dist/globe.gl.min.js), including its bundled Three.js r183, with the [Globe.GL](site/assets/vendor/Globe.GL-LICENSE.txt) and [Three.js](site/assets/vendor/Three.js-LICENSE.txt) licenses. The built JS SHA-256 is `7c033e295fdd9c32e842fd68849996d13c43cb8e8f6f4b455abf9f3489103027`. The browser and site build use this local file, with no CDN resolution or Node build step. [Barlow Condensed](site/assets/fonts/Barlow-OFL.txt) and [Source Sans 3](site/assets/fonts/SourceSans3-OFL.txt) are self-hosted WOFF2 under the SIL Open Font License. The [route reference notes](data/reference/README.md) cover the coordinate and imagery sources.
+
+The Earth layers adapt [Watched’s MIT shaders](https://github.com/dev-Armaan/satellites/tree/2da3000fd62e3d9702155ffa9156ba00d9886133/src/globe) at commit `2da3000`. The [Watched license](site/assets/watched-earth/Watched-MIT.txt) and [texture attribution](data/reference/README.md#route-counts-and-imagery) accompany the local assets. A local pinned Three.js r183 core module supplies the new shader and geometry primitives. All 6,938 annual route arcs are drawn together in one line batch. Globe.GL supplies the interactive camera and highlighted route arcs.
+
+## Verify the build and public release
+
+```sh
+Rscript --vanilla scripts/check_annual.R
+Rscript --vanilla scripts/check_publication.R --built
+```
+
+The build checks compare all nine pages, local URLs, report anchors, headline numbers and the JFK → LAX counts against the source. After publishing, fetch both branches and compare the public pages and assets with their release artifacts.
 
 ```sh
 git fetch origin
 Rscript --vanilla scripts/check_publication.R --published
 ```
 
-This checks the original BTS hashes, any locally cached ASOS files, the source commit recorded in the deployment, and the unauthenticated public copies against the deployed HTML. Omit `--published` to check input hashes only.
+Run the publication script without flags for the input manifest checks alone.
 
 ## Rebuild and validate the input tables
 

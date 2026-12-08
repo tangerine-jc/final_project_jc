@@ -32,6 +32,13 @@ main <- hourly |>
   arrange(match(period, periods)) |>
   mutate(late_rate = p(n_late15, n_arrival_valid), severe_rate = p(n_severe, n_eligible))
 overall_gap <- main$late_rate[1] - main$late_rate[2]
+day_windows <- hourly |>
+  filter(between(hour, 6L, 21L)) |>
+  mutate(window = cut(hour, breaks = c(6, 10, 16, 22), right = FALSE,
+    labels = c("Morning, 06:00–09:59", "Midday, 10:00–15:59", "Evening, 16:00–21:59"))) |>
+  summarise(late = sum(n_late15), valid = sum(n_arrival_valid), .by = window) |>
+  arrange(window) |>
+  mutate(rate = p(late, valid))
 
 theme_set(theme_minimal(base_size = 13) +
   theme(panel.grid.minor = element_blank(), legend.position = "bottom"))

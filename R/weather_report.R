@@ -125,12 +125,23 @@ weather_overlap <- function() {
   draws <- withr::with_seed(2025, replicate(
     2000L, tabulate(sample.int(length(dates), replace = TRUE), length(dates))
   ))
-  date_intervals <- function(cells) {
+  # Moving-block sensitivity: draw overlapping 14-day spans from the 2025
+  # calendar, concatenate them and trim to a year. Keep all airport cells
+  # together within each sampled date, including days with no qualifying cells.
+  block_length <- 14L
+  n_dates <- length(dates)
+  block_draws <- withr::with_seed(2025, replicate(2000L, {
+    starts <- sample.int(n_dates - block_length + 1L,
+                         ceiling(n_dates / block_length), replace = TRUE)
+    indices <- as.vector(outer(seq_len(block_length) - 1L, starts, `+`))
+    tabulate(head(indices, n_dates), n_dates)
+  }))
+  date_intervals <- function(cells, weights = draws) {
     cells |>
       summarise(weighted_gap = sum(weight * gap), weight = sum(weight),
                 .by = c(weather_category, date)) |>
       reframe({
-        date_weights <- draws[match(date, dates), , drop = FALSE]
+        date_weights <- weights[match(date, dates), , drop = FALSE]
         totals <- drop(crossprod(weight, date_weights))
         gaps <- drop(crossprod(weighted_gap, date_weights)) / totals
         stopifnot(all(is.finite(gaps)))
@@ -164,6 +175,8 @@ weather_overlap <- function() {
               normal_gap = weighted.mean(normal_gap, weight), contrast = weighted.mean(gap, weight),
               .by = weather_category) |>
     left_join(date_intervals(paired_days), by = "weather_category") |>
+    left_join(rename(date_intervals(paired_days, block_draws),
+                     block_low = low, block_high = high), by = "weather_category") |>
     mutate(weather_category = ordered_weather(weather_category)) |>
     arrange(weather_category)
   stopifnot(all(abs(within$low) <= 1), all(abs(within$high) <= 1),

@@ -87,14 +87,6 @@ knitr::kable(
 We divided the 12-hour later window into two six-hour windows and used the original 06:00–09:59 morning group as the reference for both.
 
 ```{r late-window-split}
-day_windows <- by_hour |>
-  filter(between(hour, 6L, 21L)) |>
-  mutate(window = cut(hour, breaks = c(6, 10, 16, 22), right = FALSE,
-                      labels = c("Morning, 06:00–09:59", "Midday, 10:00–15:59",
-                                 "Evening, 16:00–21:59"))) |>
-  summarise(late = sum(late), valid = sum(valid), .by = window) |>
-  arrange(window) |>
-  mutate(rate = p(late, valid))
 knitr::kable(
   day_windows |> transmute(Window = window, `Valid arrivals` = n_text(valid),
     `Late (%)` = rate_text(rate),

@@ -10,6 +10,8 @@
 /analysis/*_cache/
 /site/*.html
 !/site/_nav.html
+!/site/_head.html
+!/site/_end.html
 /site/*_files/
 /data/weather_cache/
 /outputs/weather_jfk/

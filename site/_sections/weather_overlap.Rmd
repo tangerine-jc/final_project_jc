@@ -8,6 +8,12 @@ paired_weather <- weather$weather_comparisons$paired
 storm <- filter(overlap, weather_category == "Thunderstorm")
 paired_rain <- filter(paired_weather, weather_category == "Rain")
 paired_visibility <- filter(paired_weather, weather_category == "Low Visibility")
+visibility_crosses_zero <- paired_visibility$block_low <= 0 && paired_visibility$block_high >= 0
+visibility_block_note <- if (visibility_crosses_zero) {
+  paste0("The low-visibility point estimate still reverses direction, but its 95% interval includes zero when we resample consecutive 14-day blocks (",
+         weather$interval_text(paired_visibility$block_low, paired_visibility$block_high),
+         " pp), so the exploratory comparison is sensitive to the resampling method.")
+} else ""
 retained_cell <- function(retained, total, share) {
   sprintf("%s of %s (%.1f%%)", weather$number(retained), weather$number(total), 100 * share)
 }
@@ -61,12 +67,17 @@ paired_weather |>
   transmute(Weather = weather_category,
     `Full model (95% CI)` = paste(weather$points(difference_vs_normal),
                                weather$interval_text(contrast_low, contrast_high)),
-    `Same days (95% CI)` = paste(weather$points(contrast), weather$interval_text(low, high))) |>
+    `Same days (95% CI)` = paste(weather$points(contrast), weather$interval_text(low, high)),
+    `14-day blocks (95% CI)` = weather$interval_text(block_low, block_high)) |>
   weather$table_html("Change in the morning-minus-later gap versus Normal (percentage points).")
 ```
 :::
 
 Rain moved from **`r weather$points(weather$adjusted_rain$difference_vs_normal)` pp** in the full matched-flight fixed-effect model to **`r weather$points(paired_rain$contrast)` pp** on `r paired_rain$airport_days` identical airport days. Low visibility moved from **`r weather$points(weather$adjusted_low_visibility$difference_vs_normal)` pp** to **`r weather$points(paired_visibility$contrast)` pp** on `r paired_visibility$airport_days` identical airport days. A positive contrast means the morning advantage was smaller than in Normal conditions on those days. The direction reverses for both categories. The comparisons differ in the flights they include and how they account for flight mix. These estimates are exploratory, and the direction of the contrast depends on the comparison design.
+
+`r visibility_block_note`
+
+The sensitivity check keeps the same four-group samples and weights. It draws 2,000 sets of consecutive 14-day blocks from the 2025 calendar, concatenates and trims each draw to 365 days, and keeps all airport and weather cells from each sampled date together. The table reports percentile intervals.
 
 <details><summary>Four-group denominators and component gaps</summary>
 

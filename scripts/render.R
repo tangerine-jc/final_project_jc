@@ -1,5 +1,6 @@
 source("R/flights.R")
 source("R/climate.R")
+source("R/route_map.R")
 args <- commandArgs(trailingOnly = TRUE)
 scope <- match.arg(if (length(args)) args[1] else "annual", c("annual", "pilot"))
 Sys.setenv(FLIGHT_TABLES = normalizePath(file.path("outputs", scope), mustWork = TRUE))
@@ -17,7 +18,15 @@ out <- file.path("preview", scope)
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
 out <- normalizePath(out)
 nav <- normalizePath("site/_nav.html")
-css <- normalizePath("site/style.css")
+header <- normalizePath("site/_head.html")
+end <- normalizePath("site/_end.html")
+stopifnot(all(file.copy(c("site/style.css", "site/assets"), out, recursive = TRUE,
+                        overwrite = TRUE)))
+reference_files <- file.path("data/reference", c("airports-2025.csv", "airports-sources.csv"))
+stopifnot(all(file.copy(reference_files, file.path(out, "assets"), overwrite = TRUE)))
+route_map <- route_map_data(scope)
+write_route_json(route_map, file.path(out, "assets", "route-data.json"))
+write_route_overview(route_map, file.path(out, "assets", "route-overview.png"))
 
 regional <- regional_analysis("data/bts/2025")
 pages <- c(list.files("site", pattern = "^[a-z]+\\.Rmd$", full.names = TRUE),
@@ -26,13 +35,14 @@ for (page in pages) {
   name <- tools::file_path_sans_ext(basename(page))
   if (name == "final_sec_5_climate_v2") name <- "climate"
   page_env <- new.env(parent = globalenv())
-  if (name %in% c("report", "climate")) page_env$regional <- regional
+  if (name %in% c("index", "report", "climate")) page_env$regional <- regional
+  if (name == "index") page_env$route_map <- route_map
   rmarkdown::render(
     page, output_file = paste0(name, ".html"), output_dir = out, quiet = TRUE,
     envir = page_env,
     output_format = rmarkdown::html_document(
-      css = css, self_contained = TRUE, toc = name == "climate", toc_depth = 2,
-      includes = rmarkdown::includes(before_body = nav))
+      self_contained = TRUE, toc = name == "climate", toc_depth = 2,
+      includes = rmarkdown::includes(in_header = header, before_body = nav, after_body = end))
   )
 }
 message(file.path(out, "index.html"))

@@ -11,3 +11,13 @@ source("_setup.R", local = TRUE)
 
 ```{r child='_sections/methods.Rmd'}
 ```
+
+## Route map data
+
+The globe uses the study’s [route, carrier, month and hour counts](https://github.com/tangerine-jc/final_project_jc/blob/main/outputs/annual/route_carrier_month_counts.csv.gz). Each connection represents an observed directional airport pair. The arcs illustrate origin and destination. Moving dashes indicate direction. The arcs for opposite directions use slightly different heights. Brightness and foreground line width increase with eligible flights scheduled across all 24 hours.
+
+The globe draws every observed directional pair on desktop and mobile. High-volume routes have brighter foreground strokes. Choosing an airport highlights all of its outbound routes and keeps the wider network visible. Rank is by scheduled count, then ascending BTS origin and destination IDs to break ties. The global route picker lists busy pairs. Select a departure airport to browse all of its outbound routes, including infrequent ones.
+
+Route details calculate **pooled observed rates** after summing counts across carriers and months. The denominators are completed, non-diverted flights with a recorded arrival delay in the morning or later window. We suppress a rate below 30 valid arrivals and show its underlying counts. The map’s route differences and the report’s [common-weight route–carrier–month estimate](report.html#comparable-routes-carriers-and-months) use different calculations.
+
+Airport identities and sequence IDs were observed directly in the twelve 2025 BTS flight files. We matched to the [BTS Master Coordinate archive](https://rosap.ntl.bts.gov/view/dot/58890) by ID, sequence and code, and used the [December 25, 2025 FAA NASR release](https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/2025-12-25/) for the remaining airports. Download the [coordinate snapshot](assets/airports-2025.csv) and [source URLs and hashes](assets/airports-sources.csv) to inspect the matches. Earth rendering adapts [Watched’s open-source Earth shaders](https://github.com/dev-Armaan/satellites/tree/2da3000fd62e3d9702155ffa9156ba00d9886133/src/globe) by Armaan Gupta under the [MIT License](assets/watched-earth/Watched-MIT.txt), with a fixed sun and moon direction for the opening view. Earth textures © [Solar System Scope](https://www.solarsystemscope.com/textures/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The NASA-derived maps were resized, re-encoded and channel-repacked by Watched.
