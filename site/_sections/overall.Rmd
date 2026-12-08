@@ -5,10 +5,12 @@ Among completed flights with a recorded arrival delay, **`r rate_text(main$late_
 ```{r hourly-curve, fig.alt="Arrival delay rate by scheduled local departure hour. The rate is generally lower in the morning and rises across the afternoon."}
 by_hour <- hourly |> summarise(late = sum(n_late15), valid = sum(n_arrival_valid), .by = hour)
 ggplot(by_hour, aes(hour, p(late, valid))) +
+  geom_vline(xintercept = c(5.5, 9.5, 21.5), colour = "grey55", linetype = "dashed") +
   geom_line(colour = "#155e75", linewidth = 1) +
   geom_point(colour = "#155e75", size = 2) +
   scale_x_continuous(breaks = seq(0, 23, 2)) +
-  labs(x = "Scheduled departure hour (local)", y = "Arrivals delayed ≥15 min (%)")
+  labs(x = "Scheduled departure hour (local)", y = "Arrivals delayed ≥15 min (%)",
+       caption = "Dashed lines mark 06:00, 10:00 and 22:00 boundaries between hourly bins.")
 ```
 
 ```{r national-arrival-counts}
@@ -56,24 +58,26 @@ knitr::kable(
 
 ### Sensitivity to the morning cutoff
 
-We kept the 06:00 start and the 21:59 endpoint and moved the boundary between the two daytime groups. The gap remained negative under all three cutoffs.
+We moved the boundary between morning and later flights and separately tested a 05:00 morning start. The 05:00–05:59 hour alone had **`r n_text(by_hour$valid[by_hour$hour == 5])` valid arrivals**, of which **`r rate_text(with(by_hour[by_hour$hour == 5, ], p(late, valid)))`** arrived late. The end of the later period stayed at 21:59.
 
 ```{r cutoff-sensitivity}
-windows <- bind_rows(lapply(8:10, function(end_hour) {
+window_rate <- function(start_hour, end_hour) {
   hourly |>
-    mutate(period = departure_period(hour, end_hour)) |>
+    mutate(period = departure_period(hour, end = end_hour, start = start_hour)) |>
     filter(period %in% periods) |>
     summarise(late = sum(n_late15), valid = sum(n_arrival_valid), .by = period) |>
     pivot_wider(names_from = period, values_from = c(late, valid)) |>
-    transmute(Cutoff = sprintf("%02d:59", end_hour),
+    transmute(Window = sprintf("%02d:00–%02d:59", start_hour, end_hour),
               valid_morning, valid_later,
               morning = p(late_morning, valid_morning), later = p(late_later, valid_later),
               difference = morning - later)
-}))
+}
+windows <- bind_rows(lapply(8:10, function(end_hour) window_rate(6L, end_hour)),
+                     window_rate(5L, 9L))
 knitr::kable(
-  windows |> transmute(`Morning ends` = Cutoff,
+  windows |> transmute(`Morning window` = Window,
     `Morning valid` = n_text(valid_morning), `Morning (%)` = rate_text(morning),
     `Later valid` = n_text(valid_later), `Later (%)` = rate_text(later), `Gap (pp)` = gap_text(difference)),
-  caption = "Daytime comparisons under three morning cutoffs."
+  caption = "Daytime comparisons under four morning windows."
 )
 ```

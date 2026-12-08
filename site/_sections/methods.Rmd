@@ -7,6 +7,21 @@ The Bureau of Transportation Statistics (BTS) Reporting Carrier On-Time Performa
 - **Trip disruptions.** Cancellation, diversion and severe disruption each use all eligible scheduled flights as the denominator. Severe disruption counts the union of cancellation, diversion and arrival at least 60 minutes late. Unknown outcomes are tallied separately.
 - **How to read differences.** We subtract the later rate from the morning rate in percentage points (pp). A gap of −10 pp means 10 fewer events per 100 flights in the morning, using the same type of denominator for both periods. Counts are pooled before rates are calculated.
 
+### Which flights enter each estimate?
+
+```{r national-sample-flow}
+knitr::kable(tibble(
+  Stage = c("Eligible scheduled flights, all hours",
+            "Daytime scheduled flights, 06:00–21:59",
+            "Daytime completed, non-diverted flights with valid arrival delays"),
+  Total = n_text(c(sum(hourly$n_eligible), sum(main$n_eligible), sum(main$n_arrival_valid))),
+  Morning = c("All hours", n_text(main$n_eligible[1]), n_text(main$n_arrival_valid[1])),
+  Later = c("All hours", n_text(main$n_eligible[2]), n_text(main$n_arrival_valid[2]))
+), caption = "National sample flow and outcome denominators.")
+```
+
+The daytime scheduled row is the denominator for disruption risk. The valid-arrival row is the denominator for lateness among completions. The daytime comparison excludes `r n_text(sum(hourly$n_eligible) - sum(main$n_eligible))` schedules outside 06:00–21:59. A further `r n_text(sum(main$n_eligible - main$n_arrival_valid))` records within the daytime windows fail the completed-flight definition or lack an arrival-delay value.
+
 <details><summary>Monthly coverage and data checks</summary>
 
 ```{r monthly-audit}

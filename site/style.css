@@ -32,6 +32,8 @@ h2 { margin-top: 2.4rem; font-size: clamp(1.65rem, 4vw, 2.25rem); }
 h3 { margin-top: 1.55rem; font-size: 1.28rem; }
 .subtitle, .author { color: var(--muted); line-height: 1.45; }
 p, li { max-width: 76ch; }
+:not(pre) > code { overflow-wrap: anywhere; white-space: normal; }
+.report-contents { padding: .75rem 1rem; background: var(--wash); }
 li + li { margin-top: .3em; }
 #TOC { padding: .6rem 1rem; margin: 1.4rem 0; background: var(--wash); }
 #TOC ul { padding-left: 1.4rem; }

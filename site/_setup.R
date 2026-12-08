@@ -2,6 +2,8 @@ library(dplyr, warn.conflicts = FALSE)
 library(ggplot2)
 library(tidyr)
 
+site_dir <- normalizePath(".")
+
 knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, fig.width = 8,
                       fig.height = 4.6, dpi = 120, out.width = "100%", fig.align = "center")
 if (!exists("departure_period", mode = "function")) source("../R/flights.R", local = TRUE)

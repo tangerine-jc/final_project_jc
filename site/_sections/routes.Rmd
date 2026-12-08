@@ -1,48 +1,57 @@
 ## Comparable routes, carriers and months
 
-A directional route, reporting carrier and month define a stratum. The main comparison requires at least 30 completed flights with valid arrival delays in each period. For the standardized estimate, we calculated each stratum's gap and weighted it by the two periods' combined valid arrivals. This uses the same weights for morning and later flights.
+A directional route, reporting carrier and month define a stratum. We required at least 30 valid arrivals in each period. For the standardized estimate, we weighted each stratum's morning-minus-later gap by the combined number of valid arrivals in that stratum. Both periods therefore use the same distribution of strata.
 
-```{r route-comparison}
-all_strata <- counts("route_carrier_month_counts") |>
-  mutate(period = departure_period(hour)) |>
-  filter(!is.na(carrier), period %in% periods) |>
-  summarise(late = sum(n_late15), valid = sum(n_arrival_valid),
-            .by = c(origin_id, dest_id, carrier, month, period)) |>
-  pivot_wider(names_from = period, values_from = c(late, valid), values_fill = 0)
-thresholds <- bind_rows(lapply(c(20, 30, 50), function(minimum) {
-  routes <- filter(all_strata, valid_morning >= minimum, valid_later >= minimum)
-  routes |> summarise(minimum = minimum, strata = n(),
-    morning = sum(valid_morning), later = sum(valid_later),
-    pooled = p(sum(late_morning), morning) - p(sum(late_later), later),
-    standardized = weighted.mean(p(late_morning, valid_morning) - p(late_later, valid_later),
-                                 valid_morning + valid_later))
-})) |>
-  mutate(morning_coverage = p(morning, main$n_arrival_valid[1]),
-         later_coverage = p(later, main$n_arrival_valid[2]))
-primary_routes <- filter(thresholds, minimum == 30)
-route_gaps <- tibble(
-  Comparison = c("All completed flights", "Comparable flights, pooled", "Comparable flights, standardized"),
-  Difference = c(overall_gap, primary_routes$pooled, primary_routes$standardized)
-)
-stopifnot(primary_routes$strata > 0)
+```{r route-comparison, include=FALSE}
+if (!exists("route_gaps", inherits = FALSE)) {
+  source(file.path(site_dir, "_route_analysis.R"), local = TRUE)
+}
 ```
 
-The pooled gap moved from **`r gap_text(overall_gap)` pp** nationally to **`r gap_text(primary_routes$pooled)` pp** in the comparable sample. Common weights gave **`r gap_text(primary_routes$standardized)` pp** across **`r n_text(primary_routes$strata)` strata**, covering **`r rate_text(primary_routes$morning_coverage)`** of valid morning arrivals and **`r rate_text(primary_routes$later_coverage)`** of valid later arrivals. Scheduling conditions can still differ within a stratum.
+```{r route-estimates}
+route_gaps |>
+  transmute(Comparison, `Gap (pp)` = gap_text(Difference), Meaning) |>
+  knitr::kable(caption = "Three estimates with distinct samples or weights.")
+```
 
-```{r route-gap-plot, fig.height=3.3, fig.alt="Pooled and standardized morning-minus-later arrival delay gaps. All three estimates are below zero."}
-ggplot(route_gaps, aes(Difference, reorder(Comparison, Difference))) +
-  geom_vline(xintercept = 0, colour = "grey65") +
-  geom_segment(aes(x = 0, xend = Difference, yend = reorder(Comparison, Difference)),
-               colour = "#b5ccd3", linewidth = 1) +
-  geom_point(size = 3.5, colour = "#155e75") +
-  geom_text(aes(label = gap_text(Difference)), hjust = 1.3) +
-  expand_limits(x = c(min(route_gaps$Difference) - 3, 0)) +
-  labs(x = "Morning minus later (percentage points)", y = NULL)
+Restricting the national sample shifted the pooled gap by **`r gap_text(primary_routes$pooled - overall_gap)` pp**. Applying common weights within that same sample shifted it by **`r gap_text(primary_routes$standardized - primary_routes$pooled)` pp**. At the 30-flight threshold, the sample covered **`r sprintf("%.1f%%", route_coverage)`** of valid daytime arrivals overall, **`r rate_text(primary_routes$morning_coverage)`** of morning and **`r rate_text(primary_routes$later_coverage)`** of later arrivals. Eligible arrivals outside those strata still contributed to the national analysis.
+
+```{r route-retention}
+knitr::kable(tibble(
+  Period = unname(period_labels),
+  `Retained valid` = n_text(retained),
+  `Retained late (%)` = rate_text(p(retained_late, retained)),
+  `Excluded valid` = n_text(main$n_arrival_valid - retained),
+  `Excluded late (%)` = rate_text(p(main$n_late15 - retained_late, main$n_arrival_valid - retained))
+), caption = "Rates and denominators for arrivals retained or excluded by the 30-flight threshold.")
+```
+
+### Where the pattern reverses
+
+**`r n_text(reversed_routes)` of `r n_text(nrow(routes))` strata (`r sprintf("%.1f%%", p(reversed_routes, nrow(routes)))`)** had a higher morning late-arrival rate. The histogram counts each stratum once. Any bar to the right of zero represents a higher morning rate. Differences in weather, prior flights and operations can persist within a stratum.
+
+```{r route-gap-distribution, fig.height=3.6, fig.alt="Distribution of stratum-level late-arrival gaps. Most strata fall below zero, with a smaller positive tail."}
+ggplot(routes, aes(gap)) +
+  geom_histogram(binwidth = 5, boundary = 0, fill = "#155e75", colour = "white") +
+  geom_vline(xintercept = 0, colour = "#8d3e22", linetype = "dashed", linewidth = .65) +
+  labs(x = "Stratum morning minus later (percentage points)", y = "Route–carrier–month strata")
+```
+
+```{r route-example, results="asis"}
+example_route <- filter(routes, origin_id == "12478", dest_id == "12892",
+                        carrier == "AA", month == "2025-01")
+if (nrow(example_route) == 1L) {
+  with(example_route, cat(sprintf(
+    "For American Airlines from JFK to LAX in January, %s of %s morning flights and %s of %s later flights arrived late, a gap of +%.2f pp.\n\n",
+    late_morning, valid_morning, late_later, valid_later, gap)))
+}
 ```
 
 ### Sensitivity to minimum stratum size
 
-The standardized difference stayed negative when each period required 20, 30 or 50 valid arrivals. Coverage fell as the minimum rose. The estimate applies to represented route, carrier and month combinations.
+The standardized difference stayed negative across all three thresholds. Higher thresholds concentrate the estimate on combinations with more frequent service in both periods.
+
+<details><summary>Coverage and estimates at 20, 30 and 50 flights per group</summary>
 
 ```{r threshold-sensitivity}
 knitr::kable(
@@ -53,3 +62,5 @@ knitr::kable(
   caption = "Route coverage and gaps at each threshold."
 )
 ```
+
+</details>

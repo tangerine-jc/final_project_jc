@@ -110,3 +110,49 @@ save_weather_plots <- function(path) {
            height = if (name == "airport_heatmap") 8 else 4.8, dpi = 300, bg = "white")
   }
 }
+
+weather_overlap <- function() {
+  counts <- weather_table("weather_period_counts.csv.gz") |>
+    summarise(late = sum(n_late15), valid = sum(n_arrival_valid),
+              .by = c(date, origin, weather_category, period)) |>
+    pivot_wider(names_from = period, values_from = c(late, valid), values_fill = 0)
+  totals <- counts |>
+    summarise(morning_total = sum(valid_morning), later_total = sum(valid_later),
+              .by = weather_category)
+  stopifnot(sum(totals$morning_total) + sum(totals$later_total) == sum(rates$n_arrival_valid))
+
+  common <- counts |>
+    filter(valid_morning > 0, valid_later > 0) |>
+    mutate(weight = valid_morning + valid_later,
+           gap = late_morning / valid_morning - late_later / valid_later)
+  results <- common |>
+    summarise(airport_days = n(), dates = n_distinct(date),
+              morning_valid = sum(valid_morning), later_valid = sum(valid_later),
+              pooled_gap = sum(late_morning) / morning_valid - sum(late_later) / later_valid,
+              standardized_gap = weighted.mean(gap, weight), .by = weather_category)
+
+  # Resample local dates across airports, keeping both periods in every retained cell.
+  dates <- seq(as.Date("2025-01-01"), as.Date("2025-12-31"), by = "day")
+  stopifnot(all(common$date %in% dates), setequal(results$weather_category, weather_levels))
+  set.seed(2025)
+  draws <- replicate(2000L, tabulate(sample.int(length(dates), replace = TRUE), length(dates)))
+  daily <- common |>
+    summarise(weighted_gap = sum(weight * gap), weight = sum(weight),
+              .by = c(weather_category, date))
+  intervals <- daily |>
+    reframe({
+      date_weights <- draws[match(date, dates), , drop = FALSE]
+      totals <- drop(crossprod(weight, date_weights))
+      gaps <- drop(crossprod(weighted_gap, date_weights)) / totals
+      stopifnot(all(is.finite(gaps)), all(abs(gaps) <= 1))
+      bounds <- quantile(gaps, c(.025, .975))
+      tibble(low = unname(bounds[1]), high = unname(bounds[2]))
+    }, .by = weather_category)
+  results |>
+    left_join(totals, by = "weather_category") |>
+    left_join(intervals, by = "weather_category") |>
+    mutate(morning_coverage = morning_valid / morning_total,
+           later_coverage = later_valid / later_total,
+           weather_category = ordered_weather(weather_category)) |>
+    arrange(weather_category)
+}

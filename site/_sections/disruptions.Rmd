@@ -14,7 +14,8 @@ ggplot(by_outcome, aes(Period, Rate, fill = Period)) +
   geom_text(aes(label = rate_text(Rate)), vjust = -.45, size = 3.6) +
   scale_fill_manual(values = period_colors) +
   scale_y_continuous(expand = expansion(mult = c(0, .2))) +
-  labs(x = NULL, y = "Eligible scheduled flights (%)")
+  labs(x = NULL, y = "Eligible scheduled flights (%)",
+       caption = "Each panel uses its own vertical scale.")
 ```
 
 ```{r disruption-table}
@@ -30,15 +31,20 @@ knitr::kable(
 
 In the annual data, cancellation and diversion status were available for both periods. One later flight in September had unknown severe-disruption status and remains in the scheduled-flight denominator.
 
-<details><summary>Monthly disruption counts and known rates</summary>
-
-```{r monthly-disruptions}
+```{r disruption-month-counts, include=FALSE}
 flight_months <- hourly |>
   filter(period %in% periods) |>
   summarise(across(starts_with("n_"), sum), .by = c(month, period)) |>
   arrange(month, match(period, periods))
+january <- filter(flight_months, month == "2025-01")
+```
+
+<details><summary>Monthly disruption counts and known rates</summary>
+
+```{r monthly-disruptions}
 knitr::kable(
   flight_months |> transmute(Month = month, Period = period_labels[period], Scheduled = n_text(n_eligible),
+    Cancelled = n_text(n_cancelled),
     `Cancelled (%)` = rate_text(p(n_cancelled, n_eligible)), `Cancellation unknown` = n_cancel_unknown,
     `Diverted (%)` = rate_text(p(n_diverted, n_eligible)), `Diversion unknown` = n_divert_unknown,
     `Severe (%)` = rate_text(p(n_severe, n_eligible)), `Severe unknown` = n_severe_unknown),

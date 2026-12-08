@@ -5,8 +5,6 @@ subtitle: "Final report · U.S. domestic flights in 2025"
 author: "Junze Cao, Chengshun Zhao, Zhiyue Liu, Cecilia Zhao, and Cindy Wang"
 output:
   html_document:
-    toc: true
-    toc_depth: 2
     self_contained: true
     css: style.css
     includes:
@@ -16,17 +14,43 @@ output:
 ```{r setup, include=FALSE}
 input <- "../outputs/annual"
 source("_setup.R", local = TRUE)
+source("_route_analysis.R", local = TRUE)
+if (!exists("regional_analysis", mode = "function")) source("../R/climate.R", local = TRUE)
+if (!exists("regional", inherits = FALSE)) regional <- regional_analysis("../data/bts/2025")
+trips <- as_tibble(regional$daytime_trips) |>
+  arrange(match(period, periods)) |>
+  mutate(rate = p(events, scheduled))
+stopifnot(all(trips$scheduled == main$n_eligible), all(trips$unknown == main$n_severe_unknown),
+          all(trips$events >= main$n_severe))
 ```
 
 ## Summary
 
-Morning flights arrived at least 15 minutes late **`r rate_text(main$late_rate[1])`** of the time, versus **`r rate_text(main$late_rate[2])`** for later flights, among completed, non-diverted flights with recorded arrival delays. The morning advantage persisted within comparable routes, reporting carriers and months. It varied across airports, seasons and weather conditions. Among all eligible scheduled flights, severe disruptions affected **`r rate_text(main$severe_rate[1])`** of morning flights and **`r rate_text(main$severe_rate[2])`** of later flights.
+For a traveler choosing between the two daytime windows, morning flights had a lower observed risk of **cancellation, diversion or arrival at least 15 minutes late**. Known events affected **`r rate_text(trips$rate[1])`** of all scheduled morning flights and **`r rate_text(trips$rate[2])`** of later flights. The later group includes one flight with unknown outcome in its denominator.
+
+Among completed, non-diverted flights with a recorded delay, **`r rate_text(main$late_rate[1])`** of morning flights and **`r rate_text(main$late_rate[2])`** of later flights arrived at least 15 minutes late. The national gap was **`r gap_text(overall_gap)` pp**. Restricting to comparable route–carrier–month strata yielded a pooled gap of **`r gap_text(primary_routes$pooled)` pp**. Standardizing the same sample yielded **`r gap_text(primary_routes$standardized)` pp**. The comparable sample covered **`r sprintf("%.1f%%", route_coverage)`** of daytime valid arrivals, and **`r sprintf("%.1f%%", p(reversed_routes, nrow(routes)))`** of retained strata favored later flights.
+
+The weather comparisons at 21 airports show why coverage matters. When both periods were observed on the same airport day in the same weather category, the morning gap remained substantial in rain and low visibility. The thunderstorm comparison drew on few such airport days and was imprecise.
+
+<details class="report-contents"><summary>Report contents</summary>
+
+- [Motivation and related work](#motivation-related-work-and-research-questions)
+- [Data and sample flow](#data-and-study-definitions)
+- [National and monthly patterns](#national-and-monthly-patterns)
+- [Comparable routes, carriers and months](#comparable-routes-carriers-and-months)
+- [Airports and regions](#airports-and-seasons)
+- [Cancellations, diversions and delays](#cancellations-diversions-and-delays-in-the-scheduled-flight-sample)
+- [Departure weather](#weather-at-scheduled-departure)
+- [Discussion](#discussion)
+- [Contributions and reproducibility](#team-contributions-and-reproducibility)
+
+</details>
 
 ## Motivation, related work and research questions
 
-Departure time is one of the choices a traveler can make before booking. We asked how often early and later departures arrived late, whether the gap persisted for comparable flights, and how the pattern varied across airports and seasons. The proposal also asked whether the advantage persisted when cancellations and diversions were counted as trip disruptions. During analysis, we extended the airport comparison to Hawaii and Alaska and matched departure weather at the 21 main study airports to examine whether the size of the gap varied with observed conditions. [Original proposal](https://github.com/tangerine-jc/final_project_jc/blob/main/proposal.md)
+Departure time is one of the choices a traveler can make before booking. We asked how the rate of late arrivals varies by scheduled departure time, how the gap changes when comparing the same directional route, reporting carrier and month, and where the pattern reverses. We also examined cancellation and diversion to capture risks travelers face before a flight departs. The project expanded to cover Hawaii and Alaska and to match departure weather at the 21 primary study airports. [Original proposal](https://github.com/tangerine-jc/final_project_jc/blob/main/proposal.md)
 
-The BTS delay reporting framework distinguishes late-arriving aircraft, carrier operations, extreme weather, security and National Aviation System delays. The FAA describes how weather can affect flights through traffic restrictions and conditions elsewhere in the network. These sources motivated two complementary comparisons. The geographic analysis uses NOAA climate regions to describe broad seasonal patterns, and the departure-weather analysis uses actual ASOS observations around scheduled departure. [BTS delay reporting](https://www.bts.gov/topics/airlines-and-airports/understanding-reporting-causes-flight-delays-and-cancellations) · [FAA on weather and delays](https://www.faa.gov/podcasts/the_air_up_there/its-sunny-why-my-flight-delayed) · [NOAA climate regions](https://www.psl.noaa.gov/data/usclimdivs/data/)
+Fleurquin, Ramasco, and Eguíluz (2013) studied how delays propagated through the 2010 U.S. airport network, using observed flight records and a model of aircraft rotation, connections and airport congestion. Their work motivates looking at whether delays build later in the day. Our 2025 analysis adds a passenger-facing comparison of scheduled time windows, explicit coverage within comparable routes, and departure-weather comparisons. We use BTS-reported delay categories to describe the composition of delays. Tracking individual aircraft and connections would be needed to test how specific disruptions propagated in 2025. [Fleurquin et al., *Scientific Reports*, 3, 1159](https://doi.org/10.1038/srep01159) · [BTS delay reporting](https://www.bts.gov/topics/airlines-and-airports/understanding-reporting-causes-flight-delays-and-cancellations)
 
 ```{r child='_sections/methods.Rmd'}
 ```
@@ -42,53 +66,156 @@ The BTS delay reporting framework distinguishes late-arriving aircraft, carrier 
 
 ### Geographic and climate-region comparison
 
-The regional analysis kept the original 21 airports and added five Hawaii and seven Alaska origins. It pooled counts within the selected airports in eight NOAA regions of the contiguous U.S., Hawaii and Alaska. The 33-airport sample contained **3,582,773** completed daytime flights with valid arrival delays, including **839,970** late arrivals. Each period needed at least 30 valid arrivals for a comparison.
+```{r regional-summary, include=FALSE}
+regions <- as_tibble(regional$annual)
+region_seasons <- as_tibble(regional$ss)
+qualified_months <- as_tibble(regional$am) |> filter(!is.na(Gap))
+region_example <- slice_max(qualified_months, Gap, n = 1L, with_ties = FALSE)
+largest_region <- slice_min(regions, Gap, n = 1L, with_ties = FALSE)
+hi <- filter(regions, region == "Hawaii")
+ak <- filter(regions, region == "Alaska")
+season_gap <- function(place, season_name) {
+  gap_text(filter(region_seasons, region == place, season == season_name)$Gap)
+}
+cause_gaps <- regional_cause_gaps(regional$air, regional$causes, "region")
+leading_cause <- as_tibble(cause_gaps) |>
+  slice_min(part, n = 1L, with_ties = FALSE, by = region)
+```
 
-All ten regions had lower annual morning late-arrival rates. Among selected airports, the largest annual gap was in the Northeast (**−15.54 pp**). Hawaii's rates were **6.56% morning and 15.37% later** (−8.81 pp), and Alaska's were **12.12% and 19.26%** (−7.14 pp). Alaska's morning advantage widened from winter to summer (−5.15 to −12.12 pp), while Hawaii's narrowed (−10.27 to −8.52 pp). The fixed list of airports also yielded **11 qualifying airport–month comparisons** where mornings were less punctual.
+We added five Hawaii and seven Alaska origins to the 21 primary airports, covering eight NOAA regions of the contiguous U.S. plus Hawaii and Alaska. We pooled flight counts within the selected origins to calculate each rate. The 33-airport sample included **`r n_text(sum(regional$air$n))` valid daytime arrivals**, with **`r n_text(sum(regional$air$late))` late**. Each comparison required 30 valid arrivals per period. Chicago O'Hare alone represents the Ohio Valley and Seattle–Tacoma alone represents the Northwest. [NOAA climate-region framework](https://www.psl.noaa.gov/data/usclimdivs/data/) · [Full regional analysis](climate.html)
 
-The existing cause decomposition allocates each late arrival across the BTS categories in proportion to its recorded cause minutes, with an unallocated category for flights without reported cause minutes. Late-arriving aircraft made the largest contribution to the lower morning rate in all ten regions under that allocation. Regional membership and recorded delay categories describe patterns in the selected flights. A single airport represents each of the Ohio Valley and Northwest in this sample. [Full tables, figures and regional case studies](climate.html)
+Morning rates were lower in **`r sum(regions$Gap < 0)` of `r nrow(regions)`** annual regional comparisons. The largest annual gap was in the **`r largest_region$region` (`r gap_text(largest_region$Gap)` pp)**. Hawaii had a gap of **`r gap_text(hi$Gap)` pp** and Alaska **`r gap_text(ak$Gap)` pp**. Alaska's gap widened from **`r season_gap("Alaska", "Winter")` pp in winter to `r season_gap("Alaska", "Summer")` pp in summer**. Hawaii's narrowed from **`r season_gap("Hawaii", "Winter")` to `r season_gap("Hawaii", "Summer")` pp**.
+
+<details><summary>Regional annual counts and gaps</summary>
+
+```{r regional-table}
+regions |>
+  transmute(Region = region,
+            Morning = paste0(n_text(Late_Morning), " / ", n_text(Eligible_Morning)),
+            Later = paste0(n_text(Late_Later), " / ", n_text(Eligible_Later)),
+            `Gap (pp)` = gap_text(Gap)) |>
+  knitr::kable(caption = "Late arrivals / valid arrivals across the 33 selected origins.")
+```
+
+</details>
+
+## Cancellations, diversions and delays in the scheduled-flight sample
+
+The **15-minute scheduled-flight composite** includes each eligible flight once if it was cancelled, diverted or arrived at least 15 minutes late. We calculated the union directly from flight records. Rates divide known events by all daytime scheduled flights. An unknown outcome remains visible in its own column.
+
+```{r scheduled-composite}
+trips |>
+  transmute(Period = period_labels[period], Scheduled = n_text(scheduled),
+            `Known events` = n_text(events), Rate = rate_text(rate), Unknown = n_text(unknown)) |>
+  knitr::kable(caption = "Cancellation, diversion or arrival at least 15 minutes late.")
+```
 
 ```{r child='_sections/disruptions.Rmd'}
 ```
 
 ## Weather at scheduled departure
 
-At the 21 primary study origins, we matched each eligible flight to the latest classifiable ASOS report at or before scheduled departure, using a 60-minute window and converting local schedules to UTC. Five mutually exclusive categories distinguished Normal, Rain, Freezing, Thunderstorm and Low Visibility. The weather study documented unmatched flights, validated the join at JFK and reported airport-level coverage. [Iowa Environmental Mesonet ASOS archive](https://mesonet.agron.iastate.edu/request/download.phtml) · [Weather definitions and matching audit](weather.html)
+We used airport ASOS reports from the Iowa Environmental Mesonet at the 21 primary origins. We converted local schedules to UTC and selected the latest classifiable report at or before departure, within **60 minutes**. Ambiguous or nonexistent local times at daylight-saving transitions remained unmatched. At duplicate station times we preferred corrected, then more complete, reports. We checked the rolling join against an independent lookup at JFK and reconciled flight counts against the annual tables. [IEM ASOS archive](https://mesonet.agron.iastate.edu/request/download.phtml) · [Station audit and interactive airport chart](weather.html)
 
 ```{r weather-summary-setup, include=FALSE}
 weather <- new.env(parent = environment())
 source("../R/weather_report.R", local = weather)
+overlap <- weather$weather_overlap()
+normal <- filter(overlap, weather_category == "Normal")
+thunder <- filter(overlap, weather_category == "Thunderstorm")
+rain <- filter(overlap, weather_category == "Rain")
+low_visibility <- filter(overlap, weather_category == "Low Visibility")
 ```
 
-Across all departure periods, **`r weather$number(weather$n_matched)` of `r weather$number(sum(weather$matches$n_eligible))`** eligible flights at those airports matched (`r weather$percent(weather$n_matched / sum(weather$matches$n_eligible))`). Among valid completed flights, the morning rate was lower in all five weather categories. The raw gap was largest in rain, while freezing conditions had high absolute delay rates in both periods. The raw intervals resample dates with both periods together in 2,000 bootstrap draws.
+Across all periods, **`r weather$number(weather$n_matched)` of `r weather$number(sum(weather$matches$n_eligible))`** eligible flights at those airports matched (**`r weather$percent(weather$n_matched / sum(weather$matches$n_eligible))`**). This is the success rate of the observation link. Common coverage asks whether both periods had valid arrivals in the same category at the same airport on the same date.
 
-```{r weather-gap, fig.alt="Morning-minus-later late-arrival gaps across five weather categories with date-bootstrap intervals."}
+<details><summary>Weather classification and potential de-icing rules</summary>
+
+We used the first matching rule in this order after checking the structured weather codes and, when blank, the METAR body.
+
+1. **Thunderstorm.** Thunderstorm codes including TSRA and VCTS.
+2. **Freezing.** Freezing rain, freezing drizzle, unknown freezing precipitation, snow, snow grains, ice crystals, ice pellets, hail, and small hail or snow pellets. This is a broad precipitation category.
+3. **Low Visibility.** Fog or mist codes, or visibility below one statute mile.
+4. **Rain.** Rain or drizzle.
+5. **Normal.** A valid report, visibility of at least one statute mile, and no present-weather code or explicit NSW. Cloud cover can vary.
+
+Reports with insufficient observations or weather outside those rules remained unclassified. A flight can still match if temperature, wind or precipitation amount is missing and the available observations establish its category. Winter combines January, February and December 2025. The **potential de-icing** proxy flags frozen or freezing precipitation, or air temperature at or below 37.4 °F (3 °C) with a temperature–dew point spread of at most 5.4 °F (3 °C). Cold observations missing a dew point and observations missing temperature are unknown unless freezing precipitation establishes a positive classification. The proxy measures weather conducive to icing or frost. Actual de-icing is unobserved.
+
+</details>
+
+### Coverage and common airport days
+
+The arrival denominator is completed, non-diverted flights with a valid delay and a matched weather category. The two period columns give valid-arrival totals. The last two show the share retained when we required both periods on an airport day in the same weather category.
+
+```{r weather-coverage}
+coverage_cell <- function(n, share) sprintf("%s (%.1f%%)", n_text(n), 100 * share)
+overlap |>
+  transmute(Weather = weather_category, `Morning valid` = n_text(morning_total),
+            `Later valid` = n_text(later_total), `Common airport days` = n_text(airport_days),
+            `Morning retained` = coverage_cell(morning_valid, morning_coverage),
+            `Later retained` = coverage_cell(later_valid, later_coverage)) |>
+  knitr::kable(caption = "Weather-specific arrival denominators and common coverage.")
+```
+
+Thunderstorms had **`r n_text(thunder$morning_total)` morning** and **`r n_text(thunder$later_total)` later** valid arrivals. Just **`r n_text(thunder$airport_days)` airport days** across `r n_text(thunder$dates)` local dates contributed to both groups, retaining **`r sprintf("%.1f%%", 100 * thunder$morning_coverage)`** of morning and **`r sprintf("%.1f%%", 100 * thunder$later_coverage)`** of later arrivals. Restriction substantially changes which thunderstorms and flights contribute to the comparison.
+
+### Sensitivity to common coverage
+
+For each weather category, we computed the pooled gap on the shared airport days, then averaged within-airport-day gaps using the combined valid-arrival counts as common weights. We used 2,000 bootstrap draws of local dates, keeping all airports and both periods from each sampled date together. The pointwise percentile intervals describe sampling variation under date resampling. The restriction aligns airport, day and weather category. Storm intensity, time within the day, routes and flight mix may still differ.
+
+```{r weather-gap, fig.alt="Pooled morning-minus-later gaps across five weather categories before imposing common coverage, with date-bootstrap intervals."}
 weather$gap_plot
 ```
 
 ```{r weather-gap-table}
-weather$gaps |>
-  left_join(select(weather$adjusted, weather_category, adjusted_gap = risk_difference,
-                   adjusted_low = ci_low, adjusted_high = ci_high), by = "weather_category") |>
-  transmute(Weather = weather_category, Morning = weather$percent(morning),
-    Later = weather$percent(later), `Raw gap (pp)` = weather$points(risk_difference),
-    `Raw 95% interval (pp)` = weather$interval_text(ci_low, ci_high),
-    `Adjusted gap (pp)` = weather$points(adjusted_gap),
-    `Adjusted 95% interval (pp)` = weather$interval_text(adjusted_low, adjusted_high)) |>
-  knitr::kable(caption = "Raw and adjusted morning-minus-later late-arrival gaps among matched flights.")
+overlap |>
+  left_join(select(weather$gaps, weather_category, morning, later, risk_difference),
+            by = "weather_category") |>
+  transmute(Weather = weather_category, `Morning / later late` = paste(weather$percent(morning),
+              weather$percent(later), sep = " / "),
+            `All matched (pp)` = weather$points(risk_difference),
+            `Common days, pooled (pp)` = weather$points(pooled_gap),
+            `Common days, standardized (95% CI)` =
+              paste(weather$points(standardized_gap), weather$interval_text(low, high))) |>
+  knitr::kable(caption = "Full-sample and common-airport-day gaps among valid arrivals (percentage points).")
 ```
 
-A weighted linear probability model based on **`r weather$number(weather$model_summary$flights)`** valid arrivals included departure period, weather, their interaction and fixed effects for directional route, reporting carrier and month. Standard errors were clustered by flight date. The joint interaction test gave **F(`r weather$model_summary$df1`, `r weather$model_summary$df2`) = `r sprintf("%.2f", weather$model_summary$statistic)`, p < 0.001**. Relative to Normal, the adjusted morning advantage was larger by **`r sprintf("%.2f", -100 * weather$adjusted_rain$difference_vs_normal)` pp in Rain** and **`r sprintf("%.2f", -100 * weather$adjusted_low_visibility$difference_vs_normal)` pp in Low Visibility**. Pointwise contrasts against Normal for Freezing and Thunderstorm included zero.
+On common airport days, the standardized gap was **`r weather$points(rain$standardized_gap)` pp** in rain and **`r weather$points(low_visibility$standardized_gap)` pp** in low visibility, compared with **`r weather$points(normal$standardized_gap)` pp** in Normal conditions. The rain and low-visibility gaps were closer to Normal after restricting coverage and using common weights. For thunderstorms the estimate was **`r weather$points(thunder$standardized_gap)` pp** with a 95% interval of **`r weather$interval_text(thunder$low, thunder$high)` pp**. The thunderstorm estimate has limited coverage and precision. Absolute delay rates remained high in freezing weather and thunderstorms in the full matched sample.
 
-Winter morning flights had late-arrival rates of **`r weather$percent(weather$proxy_positive$delay_rate)`** when the weather met the potential de-icing proxy and **`r weather$percent(weather$proxy_negative$delay_rate)`** when it did not. This proxy uses temperature, dew point and frozen precipitation as indicators of possible icing conditions. [Winter results, denominators and interactive airport chart](weather.html#airports-and-winter-weather)
+### Adjusted weather interaction
+
+The full matched-flight model used **`r n_text(weather$model_summary$flights)`** valid arrivals. It used a linear probability model with **additive** fixed effects for directional route, reporting carrier and month. The comparable-route analysis above instead builds a joint route × carrier × month stratum and computes a common-weight mean of within-stratum gaps.
+
+```text
+P(arrival ≥15 minutes late) =
+  intercept + Morning + Weather + Morning × Weather
+  + route fixed effects + carrier fixed effects + month fixed effects
+```
+
+Normal weather is the reference, so the Morning coefficient is the adjusted Normal gap. Each interaction is the difference between that weather category's adjusted gap and the Normal gap. We fit cell means weighted by valid-arrival counts and clustered standard errors by local flight date. The four interactions jointly gave **F(`r weather$model_summary$df1`, `r weather$model_summary$df2`) = `r sprintf("%.2f", weather$model_summary$statistic)`, p = `r formatC(weather$model_summary$p_value, format = "e", digits = 2)`**.
+
+```{r weather-interactions}
+weather$adjusted |>
+  transmute(Weather = weather_category,
+    `Adjusted gap (95% CI)` = paste(weather$points(risk_difference), weather$interval_text(ci_low, ci_high)),
+    `Contrast vs. Normal (95% CI)` = if_else(weather_category == "Normal", "Reference",
+      paste(weather$points(difference_vs_normal), weather$interval_text(contrast_low, contrast_high)))) |>
+  knitr::kable(caption = "Additive fixed-effect estimates and pointwise date-clustered intervals (percentage points).")
+```
+
+Compared with Normal, the adjusted morning-minus-later gap shifted by **`r weather$points(weather$adjusted_rain$difference_vs_normal)` pp in Rain** and **`r weather$points(weather$adjusted_low_visibility$difference_vs_normal)` pp in Low Visibility**. The pointwise intervals for Freezing and Thunderstorm versus Normal included zero. These are exploratory estimates. The intervals are pointwise and comparisons depend on each category's flight mix and coverage.
+
+For winter morning flights, the observed delay rate was **`r weather$percent(weather$proxy_positive$delay_rate)`** among **`r n_text(weather$proxy_positive$n_arrival_valid)`** valid arrivals flagged as potential de-icing conditions, versus **`r weather$percent(weather$proxy_negative$delay_rate)`** among **`r n_text(weather$proxy_negative$n_arrival_valid)`** valid arrivals with a negative proxy. [Full winter breakdown](weather.html#airports-and-winter-weather)
 
 ## Discussion
 
-The national result held across all 12 months, three morning cutoffs, and three minimum sample sizes in the route analysis. The route-standardized gap applies to combinations that offer enough flights in both periods. Its magnitude was close to the pooled gap within those combinations. The separate scheduled-flight analysis shows that the morning advantage also appeared in cancellations, diversions and serious disruptions.
+In the 2025 data, choosing a morning departure was associated with a lower risk of late arrival among completed flights and a lower risk on the scheduled-trip composite. The national late-arrival gap held across all 12 months, each of the four morning windows and all three minimum-size thresholds in the route comparison. Comparing like routes changed who was included substantially. Reweighting those retained strata moved the estimate by **`r gap_text(primary_routes$standardized - primary_routes$pooled)` pp**.
 
-The geographic and weather results qualify that average. A larger morning advantage can coexist with high absolute delay risk, as seen under low visibility and thunderstorms. The regional patterns and the BTS delay-category breakdown are consistent with delays carrying forward across aircraft rotations. Weather, traffic, and airport capacity may also contribute. The comparisons cannot isolate the effect of any one mechanism.
+There are concrete exceptions. In January the cancellation rate was **`r rate_text(p(january$n_cancelled[1], january$n_eligible[1]))`** for morning flights (**`r n_text(january$n_cancelled[1])` / `r n_text(january$n_eligible[1])`** scheduled) and **`r rate_text(p(january$n_cancelled[2], january$n_eligible[2]))`** for later flights (**`r n_text(january$n_cancelled[2])` / `r n_text(january$n_eligible[2])`**). In the regional analysis, **`r sum(qualified_months$Gap > 0)` of `r nrow(qualified_months)`** qualifying airport-month comparisons had a higher morning late-arrival rate. The largest reversal was **`r region_example$Origin` in `r month.name[region_example$Month]` (+`r gap_text(region_example$Gap)` pp)**, based on **`r region_example$Late_Morning` / `r region_example$Eligible_Morning`** late morning arrivals and **`r region_example$Late_Later` / `r region_example$Eligible_Later`** late later arrivals. The morning denominator was at the minimum. Alaska and Hawaii also moved in different directions from winter to summer, so a national or annual average can obscure local patterns.
 
-This is an observational study of reporting carriers in a single year, with each flight given equal weight. Route, month and carrier comparisons leave differences in scheduling, actual operating conditions and prior aircraft movements. The weather analysis covers selected airports and recent observations at the origin. Unmatched flights may differ systematically, and a weather report around scheduled departure cannot capture conditions throughout a trip. The day-level uncertainty estimates account for within-date dependence and multi-day disruptions may introduce additional dependence. For travelers, the results give a 2025 baseline to consider alongside route, airport, season and current conditions.
+When we split each late flight proportionally by its BTS-reported cause minutes, the late-arriving-aircraft category made the largest contribution to the lower morning rate in **`r sum(leading_cause$cause == "LateAircraftDelay")` of `r nrow(regions)`** regions. This accounting describes carrier-reported attribution. Aircraft rotation and propagation are candidate mechanisms that would require linking prior legs and operating disruptions to test. Airport traffic, capacity, weather and schedule differences can also contribute.
+
+The study is observational, covers reporting carriers for a single year, and weights flights equally. The weather models cover selected origins, and observed weather near scheduled departure may differ from destination weather, conditions during an aircraft's prior leg, and weather at actual departure. Common airport-day comparisons can still involve different flight mixes, and rare conditions have especially narrow overlap. The arrival-rate analyses condition on a flight completing with a recorded delay. Scheduled-trip outcomes capture the additional risk of cancellation and diversion. Together the estimates give travelers a 2025 baseline to consider alongside their route, airport, season and forecast.
 
 ## Team contributions and reproducibility
 
@@ -100,4 +227,4 @@ This is an observational study of reporting carriers in a single year, with each
 | Cecilia Zhao | Airport–season results, the New York case study, and the Hawaii and Alaska and regional analyses with Cindy. |
 | Cindy Wang | Cancellation, diversion and severe-disruption analysis, the regional analysis with Cecilia, and website integration. |
 
-The public pages are generated from R Markdown. The repository includes the committed annual and weather summaries, the original specialist notebooks and instructions to rebuild the analysis. [Project code and data](https://github.com/tangerine-jc/final_project_jc)
+Render the report and site with `Rscript --vanilla scripts/render.R annual`. The regional summary and appendix share the same R computation over the original BTS ZIPs. The weather overlap check uses the committed airport–date counts, and the repository records the input hashes and model rebuild commands. A full weather rebuild from IEM and BTS reproduced the archived station hashes, coverage and model results at the precision reported here. The R package versions are recorded in `renv.lock`. [Code and rebuild instructions](https://github.com/tangerine-jc/final_project_jc)

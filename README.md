@@ -20,18 +20,22 @@ Junze Cao, Chengshun Zhao, Zhiyue Liu, Cecilia Zhao, and Cindy Wang.
 
 ## Render the report and website
 
-From the repository root, use R 4.2 or later and Pandoc. RStudio includes Pandoc.
-
-```r
-install.packages(c("data.table", "digest", "dplyr", "ggplot2", "knitr",
-                   "plotly", "readr", "rmarkdown", "scales", "tidyr"))
-```
+Run these commands from the repository root. The report was verified with R 4.6.1 and Pandoc. RStudio includes Pandoc. Restore the recorded R package versions into a local library using `renv.lock`.
 
 ```sh
-Rscript --vanilla scripts/render.R annual
+Rscript --vanilla -e '
+  dir.create(".report-library", showWarnings = FALSE)
+  .libPaths(c(normalizePath(".report-library"), .libPaths()))
+  if (!requireNamespace("renv", quietly = TRUE))
+    install.packages("renv", lib = ".report-library", repos = "https://cloud.r-project.org")
+  renv::restore(library = ".report-library", prompt = FALSE)
+'
+R_LIBS_USER="$PWD/.report-library" Rscript --vanilla scripts/render.R annual
 ```
 
-Open `preview/annual/index.html` or `preview/annual/report.html`. The site uses the committed annual and weather summary tables. The regional appendix also reads the committed BTS ZIPs to reproduce its tables and figures. Generated HTML for the public site is served from the `gh-pages` branch. To revisit the two-month pilot, use `Rscript --vanilla scripts/render.R pilot`.
+In the remaining commands, set `R_LIBS_USER="$PWD/.report-library"` when using the restored library.
+
+Open `preview/annual/index.html` or `preview/annual/report.html`. The site uses the committed annual and weather summary tables. The final report and regional appendix share results computed from the committed BTS ZIPs, including the scheduled-flight composite and regional summaries. Generated HTML for the public site is served from the `gh-pages` branch. To revisit the two-month pilot, use `Rscript --vanilla scripts/render.R pilot`.
 
 ## Rebuild and validate the input tables
 
@@ -42,7 +46,7 @@ Rscript --vanilla scripts/build_data.R annual
 Rscript --vanilla scripts/check_annual.R
 ```
 
-The annual checks reconcile event counts and denominators across all 12 months and compare the New York airport summer results with the original ZIPs. Morning is 06:00–09:59 local scheduled departure and later is 10:00–21:59. Arrival-delay rates use completed, non-diverted flights with valid arrival delays. Cancellation, diversion and severe disruption use eligible scheduled flights. The report and [BTS field definitions](https://www.transtats.bts.gov/Fields.asp?gnoyr_VQ=FGJ) give the full definitions.
+The annual checks reconcile event counts and denominators across all 12 months and compare the New York airport summer results with the original ZIPs. Morning is 06:00–09:59 local scheduled departure and later is 10:00–21:59. Arrival-delay rates use completed, non-diverted flights with valid arrival delays. Cancellation, diversion, the 15-minute trip composite and severe disruption use eligible scheduled flights. The report and [BTS field definitions](https://www.transtats.bts.gov/Fields.asp?gnoyr_VQ=FGJ) give the full definitions.
 
 ### Departure weather
 

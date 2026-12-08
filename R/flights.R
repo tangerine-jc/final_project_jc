@@ -30,17 +30,19 @@ scheduled_hour <- function(time) {
   case_when(time == "2400" ~ 0L, valid ~ value %/% 100L, TRUE ~ NA_integer_)
 }
 
-departure_period <- function(hour, end = 9L) {
-  case_when(is.na(hour) ~ "unknown", between(hour, 6L, end) ~ "morning",
+departure_period <- function(hour, end = 9L, start = 6L) {
+  case_when(is.na(hour) ~ "unknown", between(hour, start, end) ~ "morning",
             between(hour, end + 1L, 21L) ~ "later", TRUE ~ "overnight")
+}
+
+trip_disruption <- function(cancel, divert, delay, threshold) {
+  cancel == 1 | divert == 1 | (cancel == 0 & divert == 0 & delay >= threshold)
 }
 
 classify_outcomes <- function(cancel, divert, delay) {
   complete <- cancel == 0 & divert == 0 & !is.na(delay)
   late <- complete & delay >= 15
-  severe <- cancel == 1 | divert == 1 | (complete & delay >= 60)
-  # A completed flight with no delay value has an unknown disruption outcome.
-  severe[!is.na(cancel) & cancel == 0 & !is.na(divert) & divert == 0 & is.na(delay)] <- NA
+  severe <- trip_disruption(cancel, divert, delay, 60L)
   tibble(n_eligible = 1L, n_arrival_valid = complete %in% TRUE,
          n_late15 = late %in% TRUE, n_cancelled = cancel %in% 1,
          n_diverted = divert %in% 1, n_severe = severe %in% TRUE,
