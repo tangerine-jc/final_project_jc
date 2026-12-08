@@ -318,6 +318,12 @@ img { max-width: 100%; height: auto; }
 .arrival-compare > div { padding: .65rem; }
 th, td { padding: .35rem .5rem; }
 }
+.weather-data table { display: table; width: 100%; table-layout: fixed; }
+.weather-data th:first-child { width: 29%; }
+.weather-data th, .weather-data td { overflow-wrap: anywhere; }
+@media (max-width: 550px) {
+.weather-data table { font-size: .87em; }
+}
 </style>
 
 

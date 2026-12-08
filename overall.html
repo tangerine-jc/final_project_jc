@@ -318,6 +318,12 @@ img { max-width: 100%; height: auto; }
 .arrival-compare > div { padding: .65rem; }
 th, td { padding: .35rem .5rem; }
 }
+.weather-data table { display: table; width: 100%; table-layout: fixed; }
+.weather-data th:first-child { width: 29%; }
+.weather-data th, .weather-data td { overflow-wrap: anywhere; }
+@media (max-width: 550px) {
+.weather-data table { font-size: .87em; }
+}
 </style>
 
 
@@ -690,6 +696,52 @@ arrived late. The end of the later period stayed at 21:59.</p>
 </tr>
 </tbody>
 </table>
+</div>
+<div id="morning-compared-with-midday-and-evening" class="section level3">
+<h3>Morning compared with midday and evening</h3>
+<p>We divided the 12-hour later window into two six-hour windows and
+used the original 06:00–09:59 morning group as the reference for
+both.</p>
+<table>
+<caption>National completed-flight rates and contrasts across three
+daytime windows.</caption>
+<colgroup>
+<col width="29%" />
+<col width="21%" />
+<col width="12%" />
+<col width="36%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">Window</th>
+<th align="left">Valid arrivals</th>
+<th align="left">Late (%)</th>
+<th align="left">Morning minus window (pp)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">Morning, 06:00–09:59</td>
+<td align="left">1,845,569</td>
+<td align="left">13.15%</td>
+<td align="left">Reference</td>
+</tr>
+<tr class="even">
+<td align="left">Midday, 10:00–15:59</td>
+<td align="left">2,470,753</td>
+<td align="left">22.24%</td>
+<td align="left">−9.09</td>
+</tr>
+<tr class="odd">
+<td align="left">Evening, 16:00–21:59</td>
+<td align="left">2,142,794</td>
+<td align="left">31.13%</td>
+<td align="left">−17.98</td>
+</tr>
+</tbody>
+</table>
+<p>The morning-minus-midday gap was <strong>−9.09 pp</strong>, and the
+morning-minus-evening gap was <strong>−17.98 pp</strong>.</p>
 </div>
 </div>
 
