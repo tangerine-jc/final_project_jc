@@ -26,15 +26,11 @@ stopifnot(all(trips$scheduled == main$n_eligible), all(trips$unknown == main$n_s
                 main$n_eligible - main$n_arrival_valid))
 ```
 
-## Summary
+:::: {.report-layout}
 
-For a traveler choosing between the two daytime windows, morning flights had a lower observed risk of **cancellation, diversion or arrival at least 15 minutes late**. Known events affected **`r rate_text(trips$rate[1])`** of all scheduled morning flights and **`r rate_text(trips$rate[2])`** of later flights. The later group includes one flight with unknown outcome in its denominator.
-
-Among completed, non-diverted flights with a recorded delay, **`r rate_text(main$late_rate[1])`** of morning flights and **`r rate_text(main$late_rate[2])`** of later flights arrived at least 15 minutes late. The national gap was **`r gap_text(overall_gap)` pp**. Restricting to comparable route–carrier–month strata yielded a pooled gap of **`r gap_text(primary_routes$pooled)` pp**. Standardizing the same sample yielded **`r gap_text(primary_routes$standardized)` pp**. The comparable sample covered **`r sprintf("%.1f%%", route_coverage)`** of daytime valid arrivals, and **`r sprintf("%.1f%%", p(reversed_routes, nrow(routes)))`** of retained strata favored later flights.
-
-The weather comparisons at 21 airports were sensitive to which flights could be compared. The full model suggested a larger morning advantage in rain and low visibility than in Normal weather. The direction reversed when both weather conditions and both periods were required on the same airport day.
-
-<details class="report-contents"><summary>Report contents</summary>
+<details class="report-contents" open>
+<summary>Report contents</summary>
+<nav aria-label="Report contents">
 
 - [Motivation and related work](#motivation-related-work-and-research-questions)
 - [Data and sample flow](#data-and-study-definitions)
@@ -46,7 +42,18 @@ The weather comparisons at 21 airports were sensitive to which flights could be 
 - [Discussion](#discussion)
 - [Contributions and reproducibility](#team-contributions-and-reproducibility)
 
+</nav>
 </details>
+
+::: {.report-article}
+
+## Summary
+
+For a traveler choosing between the two daytime windows, morning flights had a lower observed risk of **cancellation, diversion or arrival at least 15 minutes late**. Known events affected **`r rate_text(trips$rate[1])`** of all scheduled morning flights and **`r rate_text(trips$rate[2])`** of later flights. The later group includes one flight with unknown outcome in its denominator.
+
+Among completed, non-diverted flights with a recorded delay, **`r rate_text(main$late_rate[1])`** of morning flights and **`r rate_text(main$late_rate[2])`** of later flights arrived at least 15 minutes late. The national gap was **`r gap_text(overall_gap)` pp**. Restricting to comparable route–carrier–month strata yielded a pooled gap of **`r gap_text(primary_routes$pooled)` pp**. Standardizing the same sample yielded **`r gap_text(primary_routes$standardized)` pp**. The comparable sample covered **`r sprintf("%.1f%%", route_coverage)`** of daytime valid arrivals, and **`r sprintf("%.1f%%", p(reversed_routes, nrow(routes)))`** of retained strata favored later flights.
+
+The weather comparisons at 21 airports were sensitive to which flights could be compared. The full model suggested a larger morning advantage in rain and low visibility than in Normal weather. The direction reversed when both weather conditions and both periods were required on the same airport day.
 
 ## Motivation, related work and research questions
 
@@ -218,3 +225,29 @@ The study is observational, covers reporting carriers for a single year, and wei
 | Cindy Wang | Cancellation, diversion and severe-disruption analysis, the regional analysis with Cecilia, and website integration. |
 
 Render the report and site with `Rscript --vanilla scripts/render.R annual`. The regional summary and appendix share the same R computation over the original BTS ZIPs. The weather overlap check uses the committed airport–date counts, and the repository records the input hashes and model rebuild commands. A full weather rebuild from IEM and BTS reproduced the archived station hashes, coverage and model results at the precision reported here. The R package versions are recorded in `renv.lock`. [Code and rebuild instructions](https://github.com/tangerine-jc/final_project_jc)
+
+:::
+::::
+
+<script>
+  (() => {
+    const menu = document.querySelector(".report-contents");
+    const wide = matchMedia("(min-width: 1024px)");
+    const setInitialState = () => { menu.open = wide.matches; };
+
+    setInitialState();
+    wide.addEventListener("change", setInitialState);
+    menu.addEventListener("click", event => {
+      const link = event.target.closest('a[href^="#"]');
+      if (!link || wide.matches || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const section = document.getElementById(link.hash.slice(1));
+      if (section) section.tabIndex = -1;
+      menu.open = false;
+    });
+    menu.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || !menu.open) return;
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    });
+  })();
+</script>
