@@ -285,6 +285,8 @@ h2 { margin-top: 2.4rem; font-size: clamp(1.65rem, 4vw, 2.25rem); }
 h3 { margin-top: 1.55rem; font-size: 1.28rem; }
 .subtitle, .author { color: var(--muted); line-height: 1.45; }
 p, li { max-width: 76ch; }
+:not(pre) > code { overflow-wrap: anywhere; white-space: normal; }
+.report-contents { padding: .75rem 1rem; background: var(--wash); }
 li + li { margin-top: .3em; }
 #TOC { padding: .6rem 1rem; margin: 1.4rem 0; background: var(--wash); }
 #TOC ul { padding-left: 1.4rem; }
@@ -467,6 +469,51 @@ from the morning rate in percentage points (pp). A gap of −10 pp means
 denominator for both periods. Counts are pooled before rates are
 calculated.</li>
 </ul>
+<div id="which-flights-enter-each-estimate" class="section level3">
+<h3>Which flights enter each estimate?</h3>
+<table style="width:100%;">
+<caption>National sample flow and outcome denominators.</caption>
+<colgroup>
+<col width="68%" />
+<col width="10%" />
+<col width="10%" />
+<col width="10%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">Stage</th>
+<th align="left">Total</th>
+<th align="left">Morning</th>
+<th align="left">Later</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">Eligible scheduled flights, all hours</td>
+<td align="left">7,001,619</td>
+<td align="left">All hours</td>
+<td align="left">All hours</td>
+</tr>
+<tr class="even">
+<td align="left">Daytime scheduled flights, 06:00–21:59</td>
+<td align="left">6,572,537</td>
+<td align="left">1,871,536</td>
+<td align="left">4,701,001</td>
+</tr>
+<tr class="odd">
+<td align="left">Daytime completed, non-diverted flights with valid
+arrival delays</td>
+<td align="left">6,459,116</td>
+<td align="left">1,845,569</td>
+<td align="left">4,613,547</td>
+</tr>
+</tbody>
+</table>
+<p>The daytime scheduled row is the denominator for disruption risk. The
+valid-arrival row is the denominator for lateness among completions. The
+daytime comparison excludes 429,082 schedules outside 06:00–21:59. A
+further 113,421 records within the daytime windows fail the
+completed-flight definition or lack an arrival-delay value.</p>
 <details>
 <summary>
 Monthly coverage and data checks
@@ -610,6 +657,7 @@ provides the raw BTS files, a manifest with source URLs and SHA-256
 hashes, the aggregate tables and the R scripts used to build and verify
 them. The <a href="weather.html">weather analysis</a> documents its
 separate flight-matching checks.</p>
+</div>
 </div>
 
 
