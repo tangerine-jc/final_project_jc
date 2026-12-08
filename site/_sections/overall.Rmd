@@ -81,3 +81,27 @@ knitr::kable(
   caption = "Daytime comparisons under four morning windows."
 )
 ```
+
+### Morning compared with midday and evening
+
+We divided the 12-hour later window into two six-hour windows and used the original 06:00–09:59 morning group as the reference for both.
+
+```{r late-window-split}
+day_windows <- by_hour |>
+  filter(between(hour, 6L, 21L)) |>
+  mutate(window = cut(hour, breaks = c(6, 10, 16, 22), right = FALSE,
+                      labels = c("Morning, 06:00–09:59", "Midday, 10:00–15:59",
+                                 "Evening, 16:00–21:59"))) |>
+  summarise(late = sum(late), valid = sum(valid), .by = window) |>
+  arrange(window) |>
+  mutate(rate = p(late, valid))
+knitr::kable(
+  day_windows |> transmute(Window = window, `Valid arrivals` = n_text(valid),
+    `Late (%)` = rate_text(rate),
+    `Morning minus window (pp)` = if_else(row_number() == 1L, "Reference",
+                                         gap_text(main$late_rate[1] - rate))),
+  caption = "National completed-flight rates and contrasts across three daytime windows."
+)
+```
+
+The morning-minus-midday gap was **`r gap_text(main$late_rate[1] - day_windows$rate[2])` pp**, and the morning-minus-evening gap was **`r gap_text(main$late_rate[1] - day_windows$rate[3])` pp**.

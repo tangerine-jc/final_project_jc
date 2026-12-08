@@ -81,8 +81,14 @@ regional_analysis <- function(data_dir) {
     eligible <- complete.cases(x[, .(FlightDate, Origin, Dest, OriginAirportID, DestAirportID)])
     daytime <- x[eligible & period %in% c("morning", "later")]
     daytime[, disrupted := trip_disruption(Cancelled, Diverted, ArrDelay, 15L)]
-    trip_parts[[i]] <- daytime[, .(scheduled = .N, events = sum(disrupted %in% TRUE),
-                                  unknown = sum(is.na(disrupted))), by = period]
+    trip_parts[[i]] <- daytime[, {
+      cancelled <- Cancelled %in% 1
+      diverted <- Diverted %in% 1
+      .(scheduled = .N, events = sum(disrupted %in% TRUE), unknown = sum(is.na(disrupted)),
+        cancelled = sum(cancelled), diverted = sum(!cancelled & diverted),
+        missing_status = sum(!cancelled & !diverted & (is.na(Cancelled) | is.na(Diverted))),
+        missing_delay = sum(Cancelled %in% 0 & Diverted %in% 0 & is.na(ArrDelay)))
+    }, by = period]
     x <- daytime[Origin %in% mapping$Origin & Cancelled == 0 & Diverted == 0 & !is.na(ArrDelay)]
     x[mapping, on = "Origin", region := i.region]
     x[, period := data.table::fifelse(period == "morning", "Morning", "Later")]
@@ -143,8 +149,7 @@ regional_analysis <- function(data_dir) {
     all(am$Eligible_Later[!is.na(am$Gap)] >= 30),
     setequal(am$Origin, mapping$Origin)
   )
-  daytime_trips <- data.table::rbindlist(trip_parts)[,
-    .(scheduled = sum(scheduled), events = sum(events), unknown = sum(unknown)), by = period]
+  daytime_trips <- data.table::rbindlist(trip_parts)[, lapply(.SD, sum), by = period]
   list(reg = reg, mapping = mapping, labels = labels, cause_names = cause_names,
        raw_n = raw_n, air = air, causes = causes, event = event, am = am, rmth = rmth,
        ss = ss, annual = annual, compare = compare, daytime_trips = daytime_trips)

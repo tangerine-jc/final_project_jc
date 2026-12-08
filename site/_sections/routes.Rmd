@@ -28,22 +28,28 @@ knitr::kable(tibble(
 
 ### Where the pattern reverses
 
-**`r n_text(reversed_routes)` of `r n_text(nrow(routes))` strata (`r sprintf("%.1f%%", p(reversed_routes, nrow(routes)))`)** had a higher morning late-arrival rate. The histogram counts each stratum once. Any bar to the right of zero represents a higher morning rate. Differences in weather, prior flights and operations can persist within a stratum.
+**`r n_text(reversed_routes)` of `r n_text(nrow(routes))` strata (`r sprintf("%.1f%%", p(reversed_routes, nrow(routes)))`)** had a higher morning late-arrival rate. **`r n_text(substantial_reversals)` strata (`r sprintf("%.1f%%", p(substantial_reversals, nrow(routes)))` of all retained strata)** had a morning rate at least **5 pp higher**. The inclusive count uses the original flight counts and includes `r reversals_at_five` strata with an exact 5 pp difference. The histogram counts each stratum once. Any bar to the right of zero represents a higher morning rate. Differences in weather, prior flights and operations can persist within a stratum.
 
 ```{r route-gap-distribution, fig.height=3.6, fig.alt="Distribution of stratum-level late-arrival gaps. Most strata fall below zero, with a smaller positive tail."}
 ggplot(routes, aes(gap)) +
   geom_histogram(binwidth = 5, boundary = 0, fill = "#155e75", colour = "white") +
-  geom_vline(xintercept = 0, colour = "#8d3e22", linetype = "dashed", linewidth = .65) +
-  labs(x = "Stratum morning minus later (percentage points)", y = "Route–carrier–month strata")
+  geom_vline(xintercept = c(0, 5), colour = "#8d3e22", linetype = "dashed", linewidth = .65) +
+  labs(x = "Stratum morning minus later (percentage points)", y = "Route–carrier–month strata",
+       caption = "Dashed lines mark zero and a reversal of 5 percentage points.")
 ```
 
 ```{r route-example, results="asis"}
-example_route <- filter(routes, origin_id == "12478", dest_id == "12892",
-                        carrier == "AA", month == "2025-01")
+example_route <- routes |>
+  filter(reversal_at_least_five) |>
+  slice_max(weight, n = 1, with_ties = FALSE)
 if (nrow(example_route) == 1L) {
+  codes <- counts("airport_month_counts") |> distinct(origin_id, origin)
+  origin_code <- codes$origin[match(example_route$origin_id, codes$origin_id)]
+  destination_code <- codes$origin[match(example_route$dest_id, codes$origin_id)]
   with(example_route, cat(sprintf(
-    "For American Airlines from JFK to LAX in January, %s of %s morning flights and %s of %s later flights arrived late, a gap of +%.2f pp.\n\n",
-    late_morning, valid_morning, late_later, valid_later, gap)))
+    "Among the reversals of at least 5 pp, the highest-volume stratum was carrier %s from %s to %s in %s. %s of %s morning flights and %s of %s later flights arrived late (+%.2f pp).\n\n",
+    carrier, origin_code, destination_code, month,
+    n_text(late_morning), n_text(valid_morning), n_text(late_later), n_text(valid_later), gap)))
 }
 ```
 

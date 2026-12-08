@@ -10,7 +10,8 @@ qualifying_routes <- function(minimum) {
     filter(valid_morning >= minimum, valid_later >= minimum) |>
     mutate(gap = p(late_morning, valid_morning) - p(late_later, valid_later),
            weight = valid_morning + valid_later,
-           direction = sign(late_morning * valid_later - late_later * valid_morning))
+           cross_difference = late_morning * valid_later - late_later * valid_morning,
+           reversal_at_least_five = 20 * cross_difference >= valid_morning * valid_later)
 }
 
 routes <- qualifying_routes(30)
@@ -27,7 +28,9 @@ primary_routes <- filter(thresholds, minimum == 30)
 retained <- c(primary_routes$morning, primary_routes$later)
 retained_late <- c(sum(routes$late_morning), sum(routes$late_later))
 route_coverage <- p(sum(retained), sum(main$n_arrival_valid))
-reversed_routes <- sum(routes$direction > 0)
+reversed_routes <- sum(routes$cross_difference > 0)
+substantial_reversals <- sum(routes$reversal_at_least_five)
+reversals_at_five <- with(routes, sum(20 * cross_difference == valid_morning * valid_later))
 route_gaps <- tibble(
   Comparison = c("National pooled", "Comparable sample, pooled", "Comparable sample, standardized"),
   Difference = c(overall_gap, primary_routes$pooled, primary_routes$standardized),

@@ -7,6 +7,7 @@ title: "Weather and flight punctuality"
 knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
                       fig.width = 9, fig.height = 4.8, dpi = 150, out.width = "100%")
 source("../R/weather_report.R", local = TRUE)
+weather <- environment()
 figure_dir <- Sys.getenv("WEATHER_FIGURE_DIR")
 if (nzchar(figure_dir)) save_weather_plots(figure_dir)
 ```
@@ -15,7 +16,7 @@ if (nzchar(figure_dir)) save_weather_plots(figure_dir)
 
 ## Does the morning advantage vary with departure weather?
 
-The unadjusted morning-minus-later arrival delay gap was **`r points(normal$risk_difference)` percentage points in normal weather**. Across weather categories it ranged from **`r points(largest$risk_difference)` points in `r tolower(largest$weather_category)`** to **`r points(smallest$risk_difference)` points in `r tolower(smallest$weather_category)`**. The adjusted model evaluated whether that gap differed by weather among flights with the same measured scheduling characteristics.
+Morning flights had lower pooled late-arrival rates across the five matched weather categories. The contrasts with Normal in rain and low visibility changed direction when the comparison required both weather conditions in both periods on the same airport day. [Compare the two estimates](#weather-versus-normal-on-identical-airport-days)
 
 ## Data and matching
 
@@ -43,6 +44,8 @@ The winter **potential de-icing** proxy flags any report of frozen or freezing p
 
 Across all scheduled periods, **`r number(n_matched)` of `r number(sum(matches$n_eligible))`** eligible flights matched (`r percent(n_matched / sum(matches$n_eligible))`). The median report age was `r lag_quantile(.5)` minutes and the 95th percentile was `r lag_quantile(.95)` minutes. Airport match rates ranged from `r percent(min(airport_audit$rate))` at `r airport_audit$origin[1]` to `r percent(max(airport_audit$rate))`. The unmatched flights can differ in schedule, airport, weather and outcomes. Matching rates and the outcome rates of unmatched flights are shown below.
 
+<details><summary>Matched and unmatched counts and rates</summary>
+
 ```{r match-table}
 audit |> group_by(period) |> mutate(share = n_eligible / sum(n_eligible)) |> ungroup() |>
   transmute(Period = period, Status = status, Flights = number(n_eligible),
@@ -51,6 +54,8 @@ audit |> group_by(period) |> mutate(share = n_eligible / sum(n_eligible)) |> ung
     Cancellation = percent(n_cancelled / n_eligible), Severe = percent(n_severe / n_eligible)) |>
   table_html("Matching and outcomes among morning and later flights.")
 ```
+
+</details>
 
 <details>
 <summary>Station coverage and missing fields</summary>
@@ -78,6 +83,9 @@ exclusions |> summarise(`Raw flight rows` = number(sum(raw)),
 
 </details>
 
+```{r child='_sections/weather_overlap.Rmd'}
+```
+
 ## Arrival delays and disruptions
 
 Morning flights are local scheduled departures from 06:00 to 09:59. Later flights depart from 10:00 to 21:59. Overnight flights are included in matching coverage and excluded from this comparison. An arrival delay is at least 15 minutes among completed flights with a reported arrival delay, excluding cancellations and diversions. Cancellation, diversion and severe disruption use all eligible scheduled flights in each cell as the denominator. Severe disruption counts cancellations, diversions or completed arrivals at least 60 minutes late once per flight. Unknown outcome status is retained in the exported counts.
@@ -85,6 +93,8 @@ Morning flights are local scheduled departures from 06:00 to 09:59. Later flight
 ```{r delay-plot, fig.alt="Grouped bars comparing morning and later arrival delay rates for five weather categories."}
 delay_plot
 ```
+
+<details><summary>Weather-specific counts and disruption rates</summary>
 
 ```{r rates-table}
 rates |> transmute(Weather = weather_category, Period = period, Flights = number(n_eligible),
@@ -94,11 +104,11 @@ rates |> transmute(Weather = weather_category, Period = period, Flights = number
   table_html("Scheduled counts and outcome denominators by weather and departure period.")
 ```
 
+</details>
+
 The risk difference subtracts the later delay rate from the morning rate. Relative risk divides the morning rate by the later rate. We resampled the 365 BTS flight dates 2,000 times, drawing all airports and both periods together for each date. The percentile intervals capture within-date dependence. The intervals for the difference versus Normal use the same date draws and are pointwise.
 
-```{r gap-plot, fig.alt="Morning minus later arrival delay rates with date-bootstrap intervals."}
-gap_plot
-```
+<details><summary>Full matched sample estimates and intervals</summary>
 
 ```{r gap-table}
 gaps |> transmute(Weather = weather_category, `Risk difference (pp)` = points(risk_difference),
@@ -108,9 +118,13 @@ gaps |> transmute(Weather = weather_category, `Risk difference (pp)` = points(ri
   table_html("Unadjusted morning–later contrasts.")
 ```
 
+</details>
+
 ## Adjusted weather interaction
 
 A fixed-effects linear probability model used `r number(model_summary$flights)` matched flights with a valid arrival outcome and carrier. The model includes departure period, weather category, their interaction, and fixed effects for directed route, reporting airline and month. Directed route fixed effects absorb the departure airport effect. We fitted weighted cell means with the valid-arrival counts as weights and clustered standard errors by BTS flight date. The joint test of all four weather interactions gave **F(`r model_summary$df1`, `r model_summary$df2`) = `r sprintf("%.2f", model_summary$statistic)`, p `r if (model_summary$p_value < .001) "< 0.001" else paste0("= ", sprintf("%.3f", model_summary$p_value))`**. `r if (nrow(adjusted_non_normal)) paste0("The pointwise adjusted contrasts versus Normal excluded zero for ", paste(adjusted_non_normal$weather_category, collapse = ", "), ".") else "Every pointwise adjusted contrast versus Normal included zero."`
+
+<details><summary>Adjusted weather-specific estimates and intervals</summary>
 
 ```{r adjusted-table}
 adjusted |> transmute(Weather = weather_category, `Adjusted difference (pp)` = points(risk_difference),
@@ -119,6 +133,8 @@ adjusted |> transmute(Weather = weather_category, `Adjusted difference (pp)` = p
   `95% CI vs. Normal` = interval_text(contrast_low, contrast_high)) |>
   table_html("Adjusted morning–later contrasts with date-clustered intervals.")
 ```
+
+</details>
 
 ## Airports and winter weather
 
@@ -159,4 +175,4 @@ In freezing weather, **`r percent(freezing_rates$delay_rate[freezing_rates$perio
 
 The arrival analysis conditions on a flight completing with a reported arrival delay. The cancellation and severe-disruption columns show outcomes for the full matched scheduled population. Airport and scheduling controls account for some differences in flight mix. The estimated gaps remain associations and can reflect unmeasured traffic, crew, aircraft rotation and disruption recovery.
 
-`r if (all(gaps$risk_difference < 0)) "Morning flights had a lower pooled arrival delay rate in every weather category." else "The pooled morning arrival delay advantage was not present in every weather category."` `r if (model_summary$p_value < .05) "The adjusted interaction supports variation in the size of the morning–later gap across departure weather categories." else "The adjusted interaction does not provide clear evidence that the morning–later gap varies by departure weather category."`
+The pooled morning gap was negative in every category. The direction of the contrasts with Normal depended on how the analysis selected and weighted airport days. The same-day sensitivity check shows that this matters even where the full-sample model provides precise estimates.

@@ -45,9 +45,6 @@ lag_table <- ages |> summarise(flights = sum(flights), .by = age_minutes) |> arr
 stopifnot(sum(ages$flights) == n_matched, sum(rates$n_eligible) ==
             sum(primary$n_eligible[primary$match_status == "Matched"]))
 lag_quantile <- function(q) lag_table$age_minutes[which(lag_table$cumulative >= q)[1]]
-normal <- gaps |> filter(weather_category == "Normal")
-largest <- gaps |> slice_min(risk_difference, n = 1, with_ties = FALSE)
-smallest <- gaps |> slice_max(risk_difference, n = 1, with_ties = FALSE)
 freezing_rates <- rates |> filter(weather_category == "Freezing")
 adjusted_normal <- adjusted |> filter(weather_category == "Normal")
 adjusted_rain <- adjusted |> filter(weather_category == "Rain")
@@ -64,15 +61,6 @@ delay_plot <- ggplot(rates, aes(weather_category, delay_rate, fill = period)) +
   scale_y_continuous(labels = scales::label_percent(), expand = expansion(mult = c(0, .05))) +
   labs(x = NULL, y = "Arrivals ≥15 min late", fill = NULL,
        title = "Arrival delays by departure weather and period")
-
-gap_plot <- ggplot(gaps, aes(risk_difference * 100, reorder(weather_category, -risk_difference))) +
-  geom_vline(xintercept = 0, colour = "grey60", linetype = "dashed") +
-  geom_errorbar(aes(xmin = ci_low * 100, xmax = ci_high * 100), width = .18,
-                orientation = "y", colour = "#155e75") +
-  geom_point(colour = "#155e75", size = 3.4) +
-  labs(x = "Morning minus later (percentage points)", y = NULL,
-       title = "Morning–later delay rate differences",
-       subtitle = "95% percentile intervals from 2,000 date-level bootstrap samples")
 
 heat <- airport_rates |>
   mutate(weather_category = ordered_weather(weather_category), period = ordered_period(period)) |>
@@ -131,28 +119,81 @@ weather_overlap <- function() {
               pooled_gap = sum(late_morning) / morning_valid - sum(late_later) / later_valid,
               standardized_gap = weighted.mean(gap, weight), .by = weather_category)
 
-  # Resample local dates across airports, keeping both periods in every retained cell.
+  # One draw resamples whole local dates across all airports and exposure groups.
   dates <- seq(as.Date("2025-01-01"), as.Date("2025-12-31"), by = "day")
   stopifnot(all(common$date %in% dates), setequal(results$weather_category, weather_levels))
-  set.seed(2025)
-  draws <- replicate(2000L, tabulate(sample.int(length(dates), replace = TRUE), length(dates)))
-  daily <- common |>
-    summarise(weighted_gap = sum(weight * gap), weight = sum(weight),
-              .by = c(weather_category, date))
-  intervals <- daily |>
-    reframe({
-      date_weights <- draws[match(date, dates), , drop = FALSE]
-      totals <- drop(crossprod(weight, date_weights))
-      gaps <- drop(crossprod(weighted_gap, date_weights)) / totals
-      stopifnot(all(is.finite(gaps)), all(abs(gaps) <= 1))
-      bounds <- quantile(gaps, c(.025, .975))
-      tibble(low = unname(bounds[1]), high = unname(bounds[2]))
-    }, .by = weather_category)
-  results |>
+  draws <- withr::with_seed(2025, replicate(
+    2000L, tabulate(sample.int(length(dates), replace = TRUE), length(dates))
+  ))
+  date_intervals <- function(cells) {
+    cells |>
+      summarise(weighted_gap = sum(weight * gap), weight = sum(weight),
+                .by = c(weather_category, date)) |>
+      reframe({
+        date_weights <- draws[match(date, dates), , drop = FALSE]
+        totals <- drop(crossprod(weight, date_weights))
+        gaps <- drop(crossprod(weighted_gap, date_weights)) / totals
+        stopifnot(all(is.finite(gaps)))
+        bounds <- quantile(gaps, c(.025, .975))
+        tibble(low = unname(bounds[1]), high = unname(bounds[2]))
+      }, .by = weather_category)
+  }
+
+  within <- results |>
     left_join(totals, by = "weather_category") |>
-    left_join(intervals, by = "weather_category") |>
+    left_join(date_intervals(common), by = "weather_category") |>
     mutate(morning_coverage = morning_valid / morning_total,
            later_coverage = later_valid / later_total,
            weather_category = ordered_weather(weather_category)) |>
     arrange(weather_category)
+
+  normal_days <- common |>
+    filter(weather_category == "Normal") |>
+    transmute(date, origin, normal_gap = gap,
+              normal_morning = valid_morning, normal_later = valid_later)
+  paired_days <- common |>
+    filter(weather_category != "Normal") |>
+    inner_join(normal_days, by = c("date", "origin"), relationship = "many-to-one") |>
+    mutate(weight = weight + normal_morning + normal_later,
+           target_gap = gap, gap = target_gap - normal_gap)
+  paired <- paired_days |>
+    summarise(airport_days = n(), dates = n_distinct(date),
+              target_morning = sum(valid_morning), target_later = sum(valid_later),
+              normal_morning = sum(normal_morning), normal_later = sum(normal_later),
+              target_gap = weighted.mean(target_gap, weight),
+              normal_gap = weighted.mean(normal_gap, weight), contrast = weighted.mean(gap, weight),
+              .by = weather_category) |>
+    left_join(date_intervals(paired_days), by = "weather_category") |>
+    mutate(weather_category = ordered_weather(weather_category)) |>
+    arrange(weather_category)
+  stopifnot(all(abs(within$low) <= 1), all(abs(within$high) <= 1),
+            setequal(paired$weather_category, weather_levels[-1]),
+            isTRUE(all.equal(paired$contrast, paired$target_gap - paired$normal_gap)))
+  list(within = within, paired = paired)
 }
+
+weather_comparisons <- weather_overlap()
+gap_estimates <- bind_rows(
+  gaps |> transmute(weather_category, estimate = risk_difference, low = ci_low, high = ci_high,
+                    Sample = "All matched arrivals"),
+  weather_comparisons$within |>
+    transmute(weather_category, estimate = standardized_gap, low, high, Sample = "Common airport days")
+)
+thunder_days <- weather_comparisons$within$airport_days[
+  weather_comparisons$within$weather_category == "Thunderstorm"
+]
+gap_labels <- c(Normal = "Normal", Rain = "Rain", Freezing = "Freezing",
+                Thunderstorm = paste0("Thunderstorm\n", thunder_days, " common airport days"),
+                "Low Visibility" = "Low visibility")
+gap_dodge <- position_dodge(width = .46, orientation = "y")
+gap_plot <- ggplot(gap_estimates, aes(100 * estimate, weather_category, colour = Sample, shape = Sample)) +
+  geom_vline(xintercept = 0, colour = "grey60", linetype = "dashed") +
+  geom_errorbar(aes(xmin = 100 * low, xmax = 100 * high), width = .16,
+                orientation = "y", position = gap_dodge) +
+  geom_point(size = 2.8, position = gap_dodge) +
+  scale_y_discrete(limits = rev(weather_levels), labels = gap_labels) +
+  scale_colour_manual(values = c("All matched arrivals" = "#155e75", "Common airport days" = "#a54829")) +
+  labs(x = "Morning minus later (percentage points)", y = NULL, colour = NULL, shape = NULL,
+       title = "How the morning gap changes with coverage",
+       subtitle = "Pooled and common-weight gaps with 95% intervals") +
+  theme(legend.position = "bottom")

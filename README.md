@@ -37,6 +37,15 @@ In the remaining commands, set `R_LIBS_USER="$PWD/.report-library"` when using t
 
 Open `preview/annual/index.html` or `preview/annual/report.html`. The site uses the committed annual and weather summary tables. The final report and regional appendix share results computed from the committed BTS ZIPs, including the scheduled-flight composite and regional summaries. Generated HTML for the public site is served from the `gh-pages` branch. To revisit the two-month pilot, use `Rscript --vanilla scripts/render.R pilot`.
 
+## Verify the public release
+
+```sh
+git fetch origin
+Rscript --vanilla scripts/check_publication.R --published
+```
+
+This checks the original BTS hashes, any locally cached ASOS files, the source commit recorded in the deployment, and the unauthenticated public copies against the deployed HTML. Omit `--published` to check input hashes only.
+
 ## Rebuild and validate the input tables
 
 ### BTS annual counts

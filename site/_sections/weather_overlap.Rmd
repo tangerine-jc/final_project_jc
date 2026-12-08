@@ -1,0 +1,87 @@
+### Coverage within each weather category
+
+The arrival denominator is completed, non-diverted flights with a valid delay and matched weather. The table shows how many arrivals remain when both periods must be observed at the same airport on the same local date in that weather category.
+
+```{r common-weather-setup, include=FALSE}
+overlap <- weather$weather_comparisons$within
+paired_weather <- weather$weather_comparisons$paired
+storm <- filter(overlap, weather_category == "Thunderstorm")
+paired_rain <- filter(paired_weather, weather_category == "Rain")
+paired_visibility <- filter(paired_weather, weather_category == "Low Visibility")
+retained_cell <- function(retained, total, share) {
+  sprintf("%s of %s (%.1f%%)", weather$number(retained), weather$number(total), 100 * share)
+}
+```
+
+::: {.weather-data}
+```{r common-weather-coverage}
+overlap |>
+  transmute(Weather = weather_category,
+    `Morning retained` = retained_cell(morning_valid, morning_total, morning_coverage),
+    `Later retained` = retained_cell(later_valid, later_total, later_coverage)) |>
+  weather$table_html("Valid arrivals retained on airport days with both periods observed.")
+```
+:::
+
+Thunderstorms appeared in both periods on **`r storm$airport_days` common airport days**, across `r storm$dates` local dates. They retained **`r sprintf("%.1f%%", 100 * storm$morning_coverage)`** of the `r weather$number(storm$morning_total)` morning arrivals and **`r sprintf("%.1f%%", 100 * storm$later_coverage)`** of the `r weather$number(storm$later_total)` later arrivals.
+
+The figure compares pooled gaps across all matched arrivals with weighted averages of within-airport-day gaps. For the second series, each category retains only airport days with both periods and weights each day by its combined valid arrivals. The intervals use 2,000 bootstrap draws of local dates, drawing all airports and flight periods together within each date. Route mix and conditions within each day can still differ. Each category can draw on a different set of airport days.
+
+```{r weather-coverage-plot, fig.width=8, fig.height=4.6, dpi=140, fig.alt=paste("Compared with all matched arrivals, the second estimate uses days with both periods. Thunderstorms had", storm$airport_days, "common airport days.")}
+weather$gap_plot
+```
+
+<details><summary>Exact estimates and airport-day counts</summary>
+
+::: {.weather-data}
+```{r weather-coverage-estimates}
+overlap |>
+  left_join(select(weather$gaps, weather_category, risk_difference, ci_low, ci_high),
+            by = "weather_category") |>
+  transmute(Weather = paste0(weather_category, " (", weather$number(airport_days), " days)"),
+    `All matched (95% CI)` = paste(weather$points(risk_difference),
+                                weather$interval_text(ci_low, ci_high)),
+    `Common days (95% CI)` = paste(weather$points(standardized_gap),
+                                 weather$interval_text(low, high))) |>
+  weather$table_html("Morning-minus-later gaps in percentage points.")
+```
+:::
+
+</details>
+
+### Weather versus Normal on identical airport days
+
+For each target category, we required **four groups at the same airport on the same local date**. These were morning and later arrivals during the target weather, and morning and later arrivals in Normal weather. We subtracted the Normal morning-minus-later gap from the target gap within each airport day and averaged the contrasts with one weight per airport day, equal to the total valid arrivals across all four groups. The same weights apply to both weather conditions. The pointwise intervals resample whole local dates, using the same draws for the four groups. The eligible airport days can differ between target categories.
+
+::: {.weather-data}
+```{r weather-normal-contrasts}
+paired_weather |>
+  left_join(select(weather$adjusted, weather_category, difference_vs_normal,
+                   contrast_low, contrast_high), by = "weather_category") |>
+  transmute(Weather = weather_category,
+    `Full model (95% CI)` = paste(weather$points(difference_vs_normal),
+                               weather$interval_text(contrast_low, contrast_high)),
+    `Same days (95% CI)` = paste(weather$points(contrast), weather$interval_text(low, high))) |>
+  weather$table_html("Change in the morning-minus-later gap versus Normal (percentage points).")
+```
+:::
+
+Rain moved from **`r weather$points(weather$adjusted_rain$difference_vs_normal)` pp** in the full matched-flight fixed-effect model to **`r weather$points(paired_rain$contrast)` pp** on `r paired_rain$airport_days` identical airport days. Low visibility moved from **`r weather$points(weather$adjusted_low_visibility$difference_vs_normal)` pp** to **`r weather$points(paired_visibility$contrast)` pp** on `r paired_visibility$airport_days` identical airport days. A positive contrast means the morning advantage was smaller than in Normal conditions on those days. The direction reverses for both categories. The comparisons differ in the flights they include and how they account for flight mix. These estimates are exploratory, and the direction of the contrast depends on the comparison design.
+
+<details><summary>Four-group denominators and component gaps</summary>
+
+::: {.weather-data}
+```{r paired-weather-denominators}
+paired_weather |>
+  transmute(Weather = paste0(weather_category, " (", airport_days, " days)"),
+            Target = paste(weather$number(target_morning), weather$number(target_later), sep = " / "),
+            Normal = paste(weather$number(normal_morning), weather$number(normal_later), sep = " / ")) |>
+  weather$table_html("Valid arrivals on identical airport days (morning / later).")
+paired_weather |>
+  transmute(Weather = weather_category,
+            `Target gap` = weather$points(target_gap), `Normal gap` = weather$points(normal_gap)) |>
+  weather$table_html("Common-weight morning-minus-later gaps (percentage points).")
+```
+:::
+
+</details>
