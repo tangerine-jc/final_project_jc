@@ -450,6 +450,14 @@ body:has(#flight-home) :focus-visible { outline-color: var(--gold); }
 }
 .story-links a { font-weight: 700; }
 .story-links span { color: var(--muted); }
+.project-video iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 200px;
+  border: 0;
+  background: var(--wash);
+}
 .project-footer { padding-top: 20px; border-top: 1px solid var(--line); font-size: 15px; color: var(--muted); }
 .project-footer strong { color: var(--ink); }
 
