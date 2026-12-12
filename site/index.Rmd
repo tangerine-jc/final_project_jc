@@ -166,6 +166,18 @@ if (scope == "annual") cat(sprintf(paste0(
   </ul>
 </section>
 
+<section class="project-video feature-section" aria-labelledby="project-video-heading">
+  <h2 id="project-video-heading">Project video</h2>
+  <iframe
+    src="https://www.youtube.com/embed/fxhiyXm08sk?playsinline=1"
+    title="P8105 DS Final group project - explanatory video"
+    loading="lazy"
+    referrerpolicy="strict-origin-when-cross-origin"
+    allow="encrypted-media; picture-in-picture; fullscreen"
+    allowfullscreen
+    data-external="1"></iframe>
+</section>
+
 <footer class="project-footer">
   <p><strong>A P8105 final project.</strong> Junze Cao, Chengshun Zhao, Zhiyue Liu, Cecilia Zhao, and Cindy Wang.</p>
   <p><a href="report.html">Full report</a> · <a href="methods.html">Data and methods</a> · <a href="https://github.com/tangerine-jc/final_project_jc">GitHub</a></p>
