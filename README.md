@@ -17,7 +17,6 @@ Junze Cao, Chengshun Zhao, Zhiyue Liu, Cecilia Zhao, and Cindy Wang.
 | [outputs/annual/](outputs/annual/) | Monthly quality checks, airport rankings, and counts by hour, route–carrier–month–hour, airport–month–hour and date–period. |
 | [outputs/weather/](outputs/weather/) | ASOS station coverage, JFK validation, match audits, weather-stratified rates, bootstrap intervals and adjusted comparisons. |
 | [R/](R/) and [scripts/](scripts/) | Data definitions, build scripts, validation and website rendering. |
-| [reports/](reports/) and [outputs/pilot/](outputs/pilot/) | Earlier Chinese [progress report](flight_progress_report.Rmd) and HTML, plus the February and August pilot tables. |
 
 ## Render the report and website
 
