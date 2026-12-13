@@ -11,7 +11,7 @@ Junze Cao, Chengshun Zhao, Zhiyue Liu, Cecilia Zhao, and Cindy Wang.
 | Location | Contents |
 |---|---|
 | [site/](site/) | Website pages, shared figures and tables, and the [final report source](site/report.Rmd). The report and topic pages use the same national, route, airport and disruption sections. |
-| [analysis/](analysis/) | [Final regional notebook](analysis/final_sec_5_climate_v2.Rmd), the [Hawaii and Alaska write-up](analysis/Hawaii_Alaska_Analysis.md), and the earlier [climate](analysis/flight_climate_2025.Rmd) and [integrated airport] notebooks. |
+| [analysis/](analysis/) | [Final regional notebook](analysis/final_sec_5_climate_v2.Rmd), the [Hawaii and Alaska write-up](analysis/Hawaii_Alaska_Analysis.md), and the earlier [climate](analysis/flight_climate_2025.Rmd) notebooks. |
 | [data/bts/2025/](data/bts/2025/) | Twelve original BTS ZIP files. The [source manifest](outputs/annual/data_manifest.csv) records filenames, download URLs, row counts and checksums. |
 | [data/reference/](data/reference/) | Airport coordinate snapshot, source ZIP hashes and Earth imagery credits. |
 | [outputs/annual/](outputs/annual/) | Monthly quality checks, airport rankings, and counts by hour, route–carrier–month–hour, airport–month–hour and date–period. |
